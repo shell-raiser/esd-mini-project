@@ -14,4 +14,7 @@ public interface StudentRepository extends JpaRepository<Student, String> {
 
     /** Lookup used by the login flow (username column is added by alter_bill_history.sql). */
     Optional<Student> findByUsername(String username);
+
+    /** Links an OAuth account (app_users.email) to its student record. */
+    Optional<Student> findByEmail(String email);
 }

@@ -1,14 +1,15 @@
 package com.student.billhistory.service;
 
-import com.student.billhistory.dto.AuthRequest;
-import com.student.billhistory.dto.AuthResponse;
+import com.student.billhistory.dto.AdminStudentDTO;
 import com.student.billhistory.dto.BillDTO;
 import com.student.billhistory.dto.PaymentDTO;
 import com.student.billhistory.dto.StudentDTO;
+import com.student.billhistory.entity.AppUser;
 import com.student.billhistory.entity.Bill;
 import com.student.billhistory.entity.Student;
 import com.student.billhistory.entity.StudentBill;
 import com.student.billhistory.entity.StudentPayment;
+import com.student.billhistory.repository.AppUserRepository;
 import com.student.billhistory.repository.BillRepository;
 import com.student.billhistory.repository.StudentBillRepository;
 import com.student.billhistory.repository.StudentPaymentRepository;
@@ -26,6 +27,10 @@ import java.util.List;
  *
  * <p>Derived values (paid amount, due amount, bill status) are computed here from the
  * {@code student_payment} rows, so the database stores only what the class diagram defines.</p>
+ *
+ * <p>Access is RBAC-aware: normal users only ever see bills issued to the student
+ * record linked to their Google account (students.email), admins can inspect any
+ * student's bills.</p>
  */
 @Service
 public class DataService {
@@ -34,42 +39,62 @@ public class DataService {
     private final BillRepository billRepository;
     private final StudentBillRepository studentBillRepository;
     private final StudentPaymentRepository studentPaymentRepository;
+    private final AppUserRepository appUserRepository;
 
     public DataService(StudentRepository studentRepository,
                        BillRepository billRepository,
                        StudentBillRepository studentBillRepository,
-                       StudentPaymentRepository studentPaymentRepository) {
+                       StudentPaymentRepository studentPaymentRepository,
+                       AppUserRepository appUserRepository) {
         this.studentRepository = studentRepository;
         this.billRepository = billRepository;
         this.studentBillRepository = studentBillRepository;
         this.studentPaymentRepository = studentPaymentRepository;
+        this.appUserRepository = appUserRepository;
     }
 
     // ---------------------------------------------------------------------
-    // Authentication
+    // OAuth user / RBAC helpers
     // ---------------------------------------------------------------------
 
-    /** Plain-text comparison for the mini project; swap for BCrypt in production. */
+    /** Student record linked to a Google account via students.email. */
     @Transactional(readOnly = true)
-    public AuthResponse authenticate(AuthRequest request) {
-        return studentRepository.findByUsername(request.getUsername())
-                .filter(student -> student.getPassword().equals(request.getPassword()))
-                .map(student -> new AuthResponse(true, "Login successful",
-                        student.getStudentId(),
-                        student.getFirstName() + " " + student.getLastName()))
-                .orElse(new AuthResponse(false, "Invalid credentials", null, null));
+    public Student getStudentByEmail(String email) {
+        return studentRepository.findByEmail(email).orElse(null);
+    }
+
+    /** True when the bill was issued to this student (RBAC ownership check). */
+    @Transactional(readOnly = true)
+    public boolean ownsBill(String studentId, String billId) {
+        return studentId != null && studentBillRepository.existsForStudent(studentId, billId);
+    }
+
+    /** ADMIN overview: every issued bill across all students. */
+    @Transactional(readOnly = true)
+    public List<BillDTO> getAllBills() {
+        return studentBillRepository.findAllWithStudentAndBill().stream()
+                .map(link -> toBillDto(link.getBill(), link.getStudent().getStudentId()))
+                .toList();
+    }
+
+    /** ADMIN student picker: all student profiles (id/name/email only). */
+    @Transactional(readOnly = true)
+    public List<AdminStudentDTO> listStudents() {
+        return studentRepository.findAll().stream()
+                .sorted(java.util.Comparator.comparing(Student::getStudentId))
+                .map(s -> new AdminStudentDTO(s.getStudentId(),
+                        s.getFirstName() + " " + s.getLastName(), s.getEmail()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AppUser getAppUser(String email) {
+        return appUserRepository.findById(email).orElse(null);
     }
 
     // ---------------------------------------------------------------------
     // Student queries
     // ---------------------------------------------------------------------
-
-    @Transactional(readOnly = true)
-    public StudentDTO getStudentByUsername(String username) {
-        return studentRepository.findByUsername(username)
-                .map(this::toStudentDto)
-                .orElse(null);
-    }
 
     /** The student a bill was issued to (via the Student_Bills join table). */
     @Transactional(readOnly = true)

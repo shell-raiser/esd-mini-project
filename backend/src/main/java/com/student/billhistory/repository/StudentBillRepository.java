@@ -30,4 +30,20 @@ public interface StudentBillRepository extends JpaRepository<StudentBill, Long> 
 
     /** First student a given bill was issued to (bills are 1-student scoped in this feature). */
     Optional<StudentBill> findFirstByBill_IdOrderByIdAsc(String billId);
+
+    /** RBAC ownership check: is the bill issued to this student? */
+    @Query("""
+            SELECT COUNT(sb) > 0 FROM StudentBill sb
+            WHERE sb.student.studentId = :studentId AND sb.bill.id = :billId
+            """)
+    boolean existsForStudent(@Param("studentId") String studentId, @Param("billId") String billId);
+
+    /** All issued bills with student and bill fetched - used by the ADMIN overview. */
+    @Query("""
+            SELECT sb FROM StudentBill sb
+            JOIN FETCH sb.bill
+            JOIN FETCH sb.student
+            ORDER BY sb.student.studentId, sb.bill.deadline ASC
+            """)
+    List<StudentBill> findAllWithStudentAndBill();
 }
