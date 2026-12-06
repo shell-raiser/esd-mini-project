@@ -1,77 +1,48 @@
-import { useState } from 'react'
-import axios from 'axios'
+import { useEffect } from 'react'
 
-function Login({ onLogin, apiBase }) {
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+const ERROR_MESSAGES = {
+  not_authorized: 'This Google account is not authorized to use the application. Please use one of the demo accounts below.',
+  login_failed: 'Google sign-in was cancelled or failed. Please try again.',
+}
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    setError('')
-    setLoading(true)
+function Login({ apiBase }) {
+  // Backend redirects back to the SPA with ?error=... on failed OAuth login.
+  const errorCode = new URLSearchParams(window.location.search).get('error')
 
-    try {
-      const response = await axios.post(`${apiBase}/auth/login`, { username, password })
-      if (response.data.success) {
-        onLogin({
-          studentId: response.data.studentId,
-          studentName: response.data.studentName
-        })
-      } else {
-        setError(response.data.message || 'Login failed')
-      }
-    } catch (err) {
-      setError('Unable to connect to server. Please ensure backend is running.')
-    } finally {
-      setLoading(false)
+  useEffect(() => {
+    // Do not keep stale query parameters after displaying the message.
+    if (errorCode) {
+      window.history.replaceState({}, document.title, window.location.pathname)
     }
-  }
+  }, [errorCode])
+
+  // OAuth endpoints live at the server root, not under /api
+  const googleLoginUrl = apiBase.replace(/\/api$/, '') + '/oauth2/authorization/google'
 
   return (
     <div className="login-container">
       <div className="login-card">
-        <h2>Student Login</h2>
-        <p className="subtitle">Enter your credentials to view bill history</p>
-        
-        {error && <div className="error-message">{error}</div>}
-        
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="username">Username</label>
-            <input
-              id="username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Enter username"
-              required
-              autoComplete="username"
-            />
+        <h2>Student Bill History</h2>
+        <p className="subtitle">Sign in with your university Google account to view bills</p>
+
+        {errorCode && (
+          <div className="error-message">
+            {ERROR_MESSAGES[errorCode] || 'Sign-in failed. Please try again.'}
           </div>
-          
-          <div className="form-group">
-            <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter password"
-              required
-              autoComplete="current-password"
-            />
-          </div>
-          
-          <button type="submit" className="btn-login" disabled={loading}>
-            {loading ? 'Logging in...' : 'Login'}
-          </button>
-        </form>
-        
+        )}
+
+        <button className="btn-login" onClick={() => window.location.assign(googleLoginUrl)}>
+          Sign in with Google
+        </button>
+
         <div className="demo-credentials">
-          <strong>Demo Credentials:</strong>
-          Username: <code>student1</code> / Password: <code>password123</code>
+          <strong>Demo accounts (Google OAuth):</strong>
+          <br />
+          Admin: <code>shaileshuniv@gmail.com</code>
+          <br />
+          Normal User: <code>shaileshunivpg@gmail.com</code>
+          <br />
+          Only these two accounts are allowed.
         </div>
       </div>
     </div>

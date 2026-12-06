@@ -426,3 +426,34 @@ body {
     overflow-x: auto;
   }
 }
+/* ---- Google OAuth / RBAC additions ------------------------------------- */
+.role-badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.role-badge.admin {
+  background: #fef3c7;
+  color: #92400e;
+}
+.admin-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+.admin-picker select {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+}
