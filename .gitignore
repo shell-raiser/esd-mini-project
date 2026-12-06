@@ -23,3 +23,5 @@ backend/target/*
 *.njsproj
 *.sln
 *.sw?
+backend/src/main/resources/application.properties
+backend/target/classes/application.properties
