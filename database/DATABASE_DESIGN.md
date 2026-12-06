@@ -247,4 +247,7 @@ After seeding, the demo data matches the README exactly:
 | `BILL003` Semester 2 Exam Fee | 5,000 | 5,000 | 0 | `PAID` |
 | `BILL004` Library Fine | 500 | 500 | 0 | `PAID` |
 
-**Demo login:** `student1` / `password123`
+**Login:** Google OAuth only — `shaileshuniv@gmail.com` (ADMIN) and
+`shaileshunivpg@gmail.com` (USER). The `students.username` / `students.password`
+columns are legacy schema from the original app; they are kept only because the
+columns are `NOT NULL` in the seeded sample and are no longer used for login.

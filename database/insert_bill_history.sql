@@ -19,7 +19,8 @@ USE studentDB;
 START TRANSACTION;
 
 -- -----------------------------------------------------------------------------
--- Students (login: student1 / password123)
+-- Students (username/password are legacy fixture columns from the original app;
+-- login is now Google OAuth via app_users - see insert_oauth_rbac.sql)
 -- -----------------------------------------------------------------------------
 INSERT INTO students (
     student_id, roll_number, first_name, last_name, email, photograph_path,
