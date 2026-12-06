@@ -1,7 +1,8 @@
 package com.student.billhistory.controller;
 
-import com.student.billhistory.model.Bill;
-import com.student.billhistory.model.Payment;
+import com.student.billhistory.dto.BillDTO;
+import com.student.billhistory.dto.PaymentDTO;
+import com.student.billhistory.dto.StudentDTO;
 import com.student.billhistory.service.DataService;
 import com.student.billhistory.service.ReceiptService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,26 +26,26 @@ public class BillController {
     private ReceiptService receiptService;
 
     @GetMapping("/student/{studentId}")
-    public ResponseEntity<List<Bill>> getAllBills(@PathVariable String studentId) {
-        List<Bill> bills = dataService.getBillsByStudentId(studentId);
+    public ResponseEntity<List<BillDTO>> getAllBills(@PathVariable String studentId) {
+        List<BillDTO> bills = dataService.getBillsByStudentId(studentId);
         return ResponseEntity.ok(bills);
     }
 
     @GetMapping("/student/{studentId}/due")
-    public ResponseEntity<List<Bill>> getDueBills(@PathVariable String studentId) {
-        List<Bill> bills = dataService.getDueBills(studentId);
+    public ResponseEntity<List<BillDTO>> getDueBills(@PathVariable String studentId) {
+        List<BillDTO> bills = dataService.getDueBills(studentId);
         return ResponseEntity.ok(bills);
     }
 
     @GetMapping("/student/{studentId}/paid")
-    public ResponseEntity<List<Bill>> getPaidBills(@PathVariable String studentId) {
-        List<Bill> bills = dataService.getPaidBills(studentId);
+    public ResponseEntity<List<BillDTO>> getPaidBills(@PathVariable String studentId) {
+        List<BillDTO> bills = dataService.getPaidBills(studentId);
         return ResponseEntity.ok(bills);
     }
 
     @GetMapping("/{billId}")
-    public ResponseEntity<Bill> getBillById(@PathVariable String billId) {
-        Bill bill = dataService.getBillById(billId);
+    public ResponseEntity<BillDTO> getBillById(@PathVariable String billId) {
+        BillDTO bill = dataService.getBillById(billId);
         if (bill != null) {
             return ResponseEntity.ok(bill);
         }
@@ -52,25 +53,23 @@ public class BillController {
     }
 
     @GetMapping("/{billId}/payments")
-    public ResponseEntity<List<Payment>> getPaymentsByBillId(@PathVariable String billId) {
-        List<Payment> payments = dataService.getPaymentsByBillId(billId);
+    public ResponseEntity<List<PaymentDTO>> getPaymentsByBillId(@PathVariable String billId) {
+        List<PaymentDTO> payments = dataService.getPaymentsByBillId(billId);
         return ResponseEntity.ok(payments);
     }
 
     @GetMapping("/{billId}/receipt")
     public ResponseEntity<ByteArrayResource> downloadReceipt(@PathVariable String billId) {
-        Bill bill = dataService.getBillById(billId);
+        BillDTO bill = dataService.getBillById(billId);
         if (bill == null) {
             return ResponseEntity.notFound().build();
         }
 
-        // Get student from the first payment or create a mock one
-        // In real app, we'd get student from bill's studentId
-        com.student.billhistory.model.Student student = new com.student.billhistory.model.Student();
-        student.setId(bill.getStudentId());
-        student.setName("John Doe");
-        student.setEmail("john.doe@university.edu");
-        student.setCourse("B.Tech Computer Science");
+        // Resolve the student the bill was issued to (Student_Bills join), no more hardcoded mock
+        StudentDTO student = dataService.getStudentByBillId(billId);
+        if (student == null) {
+            return ResponseEntity.notFound().build();
+        }
 
         byte[] pdfBytes = receiptService.generateReceipt(student, bill);
 

@@ -1,8 +1,7 @@
 package com.student.billhistory.controller;
 
-import com.student.billhistory.model.AuthRequest;
-import com.student.billhistory.model.AuthResponse;
-import com.student.billhistory.model.Student;
+import com.student.billhistory.dto.AuthRequest;
+import com.student.billhistory.dto.AuthResponse;
 import com.student.billhistory.service.DataService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;

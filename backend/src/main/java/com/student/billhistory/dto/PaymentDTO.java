@@ -1,15 +1,20 @@
-package com.student.billhistory.model;
+package com.student.billhistory.dto;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+/**
+ * API view of a single payment installment, mapped from
+ * {@link com.student.billhistory.entity.StudentPayment}.
+ */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class Payment {
+public class PaymentDTO {
     private String id;
     private String billId;
     private BigDecimal amount;

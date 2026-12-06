@@ -4,9 +4,9 @@ import com.itextpdf.text.*;
 import com.itextpdf.text.pdf.PdfPCell;
 import com.itextpdf.text.pdf.PdfPTable;
 import com.itextpdf.text.pdf.PdfWriter;
-import com.student.billhistory.model.Bill;
-import com.student.billhistory.model.Payment;
-import com.student.billhistory.model.Student;
+import com.student.billhistory.dto.BillDTO;
+import com.student.billhistory.dto.PaymentDTO;
+import com.student.billhistory.dto.StudentDTO;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
@@ -20,7 +20,7 @@ public class ReceiptService {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd MMM yyyy");
     private static final DateTimeFormatter DATETIME_FORMATTER = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm");
 
-    public byte[] generateReceipt(Student student, Bill bill) {
+    public byte[] generateReceipt(StudentDTO student, BillDTO bill) {
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
             Document document = new Document(PageSize.A4, 50, 50, 50, 50);
             PdfWriter.getInstance(document, baos);
@@ -64,7 +64,7 @@ public class ReceiptService {
             paymentTitle.setSpacingAfter(10);
             document.add(paymentTitle);
 
-            List<Payment> payments = bill.getPayments();
+            List<PaymentDTO> payments = bill.getPayments();
             if (payments != null && !payments.isEmpty()) {
                 PdfPTable paymentTable = new PdfPTable(5);
                 paymentTable.setWidthPercentage(100);
@@ -79,7 +79,7 @@ public class ReceiptService {
                 addHeaderCell(paymentTable, "Transaction ID");
 
                 BigDecimal totalPaid = BigDecimal.ZERO;
-                for (Payment payment : payments) {
+                for (PaymentDTO payment : payments) {
                     addCell(paymentTable, payment.getReceiptNumber(), false);
                     addCell(paymentTable, payment.getPaymentDate().format(DATETIME_FORMATTER), false);
                     addCell(paymentTable, "₹" + payment.getAmount().toString(), false);

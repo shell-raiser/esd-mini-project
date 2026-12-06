@@ -1,155 +1,187 @@
 package com.student.billhistory.service;
 
-import com.student.billhistory.model.AuthRequest;
-import com.student.billhistory.model.AuthResponse;
-import com.student.billhistory.model.Bill;
-import com.student.billhistory.model.Payment;
-import com.student.billhistory.model.Student;
+import com.student.billhistory.dto.AuthRequest;
+import com.student.billhistory.dto.AuthResponse;
+import com.student.billhistory.dto.BillDTO;
+import com.student.billhistory.dto.PaymentDTO;
+import com.student.billhistory.dto.StudentDTO;
+import com.student.billhistory.entity.Bill;
+import com.student.billhistory.entity.Student;
+import com.student.billhistory.entity.StudentBill;
+import com.student.billhistory.entity.StudentPayment;
+import com.student.billhistory.repository.BillRepository;
+import com.student.billhistory.repository.StudentBillRepository;
+import com.student.billhistory.repository.StudentPaymentRepository;
+import com.student.billhistory.repository.StudentRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import jakarta.annotation.PostConstruct;
 import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.*;
+import java.util.List;
 
+/**
+ * Bill-history business logic backed by the MySQL schema (see database/ create/alter/insert
+ * scripts). All data previously held in in-memory maps now lives in the database and is
+ * accessed through the Spring Data JPA repositories.
+ *
+ * <p>Derived values (paid amount, due amount, bill status) are computed here from the
+ * {@code student_payment} rows, so the database stores only what the class diagram defines.</p>
+ */
 @Service
 public class DataService {
-    
-    private final Map<String, Student> students = new HashMap<>();
-    private final Map<String, Bill> bills = new HashMap<>();
-    private final Map<String, List<Payment>> billPayments = new HashMap<>();
 
-    @PostConstruct
-    public void init() {
-        // Create sample student
-        Student student = new Student();
-        student.setId("STU001");
-        student.setUsername("student1");
-        student.setPassword("password123");
-        student.setName("John Doe");
-        student.setEmail("john.doe@university.edu");
-        student.setCourse("B.Tech Computer Science");
-        students.put(student.getUsername(), student);
+    private final StudentRepository studentRepository;
+    private final BillRepository billRepository;
+    private final StudentBillRepository studentBillRepository;
+    private final StudentPaymentRepository studentPaymentRepository;
 
-        // Create sample bills with payments
-        createSampleBills(student.getId());
+    public DataService(StudentRepository studentRepository,
+                       BillRepository billRepository,
+                       StudentBillRepository studentBillRepository,
+                       StudentPaymentRepository studentPaymentRepository) {
+        this.studentRepository = studentRepository;
+        this.billRepository = billRepository;
+        this.studentBillRepository = studentBillRepository;
+        this.studentPaymentRepository = studentPaymentRepository;
     }
 
-    private void createSampleBills(String studentId) {
-        // Bill 1: Due bill (Semester Fee)
-        Bill bill1 = new Bill();
-        bill1.setId("BILL001");
-        bill1.setStudentId(studentId);
-        bill1.setDescription("Semester 3 Tuition Fee");
-        bill1.setTotalAmount(new BigDecimal("50000.00"));
-        bill1.setPaidAmount(BigDecimal.ZERO);
-        bill1.setDueAmount(new BigDecimal("50000.00"));
-        bill1.setDueDate(LocalDate.of(2024, 12, 15));
-        bill1.setStatus(Bill.BillStatus.DUE);
-        bill1.setPayments(new ArrayList<>());
-        bills.put(bill1.getId(), bill1);
+    // ---------------------------------------------------------------------
+    // Authentication
+    // ---------------------------------------------------------------------
 
-        // Bill 2: Partially paid with installments (Hostel Fee)
-        Bill bill2 = new Bill();
-        bill2.setId("BILL002");
-        bill2.setStudentId(studentId);
-        bill2.setDescription("Hostel Fee - Academic Year 2024-25");
-        bill2.setTotalAmount(new BigDecimal("30000.00"));
-        bill2.setPaidAmount(new BigDecimal("18000.00"));
-        bill2.setDueAmount(new BigDecimal("12000.00"));
-        bill2.setDueDate(LocalDate.of(2024, 11, 30));
-        bill2.setStatus(Bill.BillStatus.PARTIALLY_PAID);
-        
-        List<Payment> payments2 = new ArrayList<>();
-        payments2.add(new Payment("PAY001", bill2.getId(), new BigDecimal("10000.00"), 
-            LocalDateTime.of(2024, 8, 15, 10, 30), "Online", "TXN001", "RCP001"));
-        payments2.add(new Payment("PAY002", bill2.getId(), new BigDecimal("8000.00"), 
-            LocalDateTime.of(2024, 9, 20, 14, 45), "Card", "TXN002", "RCP002"));
-        bill2.setPayments(payments2);
-        billPayments.put(bill2.getId(), payments2);
-        bills.put(bill2.getId(), bill2);
-
-        // Bill 3: Fully paid with installments (Exam Fee)
-        Bill bill3 = new Bill();
-        bill3.setId("BILL003");
-        bill3.setStudentId(studentId);
-        bill3.setDescription("Semester 2 Exam Fee");
-        bill3.setTotalAmount(new BigDecimal("5000.00"));
-        bill3.setPaidAmount(new BigDecimal("5000.00"));
-        bill3.setDueAmount(BigDecimal.ZERO);
-        bill3.setDueDate(LocalDate.of(2024, 5, 15));
-        bill3.setStatus(Bill.BillStatus.PAID);
-        
-        List<Payment> payments3 = new ArrayList<>();
-        payments3.add(new Payment("PAY003", bill3.getId(), new BigDecimal("3000.00"), 
-            LocalDateTime.of(2024, 4, 10, 9, 15), "UPI", "TXN003", "RCP003"));
-        payments3.add(new Payment("PAY004", bill3.getId(), new BigDecimal("2000.00"), 
-            LocalDateTime.of(2024, 5, 5, 16, 20), "Cash", "TXN004", "RCP004"));
-        bill3.setPayments(payments3);
-        billPayments.put(bill3.getId(), payments3);
-        bills.put(bill3.getId(), bill3);
-
-        // Bill 4: Fully paid single payment (Library Fine)
-        Bill bill4 = new Bill();
-        bill4.setId("BILL004");
-        bill4.setStudentId(studentId);
-        bill4.setDescription("Library Fine - Late Return");
-        bill4.setTotalAmount(new BigDecimal("500.00"));
-        bill4.setPaidAmount(new BigDecimal("500.00"));
-        bill4.setDueAmount(BigDecimal.ZERO);
-        bill4.setDueDate(LocalDate.of(2024, 3, 10));
-        bill4.setStatus(Bill.BillStatus.PAID);
-        
-        List<Payment> payments4 = new ArrayList<>();
-        payments4.add(new Payment("PAY005", bill4.getId(), new BigDecimal("500.00"), 
-            LocalDateTime.of(2024, 3, 5, 11, 0), "Card", "TXN005", "RCP005"));
-        bill4.setPayments(payments4);
-        billPayments.put(bill4.getId(), payments4);
-        bills.put(bill4.getId(), bill4);
-
-        // Assign bills to student
-        Student student = students.get("student1");
-        student.setBills(new ArrayList<>(bills.values()));
-    }
-
-    public Student getStudentByUsername(String username) {
-        return students.get(username);
-    }
-
+    /** Plain-text comparison for the mini project; swap for BCrypt in production. */
+    @Transactional(readOnly = true)
     public AuthResponse authenticate(AuthRequest request) {
-        Student student = students.get(request.getUsername());
-        if (student != null && student.getPassword().equals(request.getPassword())) {
-            return new AuthResponse(true, "Login successful", student.getId(), student.getName());
+        return studentRepository.findByUsername(request.getUsername())
+                .filter(student -> student.getPassword().equals(request.getPassword()))
+                .map(student -> new AuthResponse(true, "Login successful",
+                        student.getStudentId(),
+                        student.getFirstName() + " " + student.getLastName()))
+                .orElse(new AuthResponse(false, "Invalid credentials", null, null));
+    }
+
+    // ---------------------------------------------------------------------
+    // Student queries
+    // ---------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public StudentDTO getStudentByUsername(String username) {
+        return studentRepository.findByUsername(username)
+                .map(this::toStudentDto)
+                .orElse(null);
+    }
+
+    /** The student a bill was issued to (via the Student_Bills join table). */
+    @Transactional(readOnly = true)
+    public StudentDTO getStudentByBillId(String billId) {
+        return studentBillRepository.findFirstByBill_IdOrderByIdAsc(billId)
+                .map(StudentBill::getStudent)
+                .map(this::toStudentDto)
+                .orElse(null);
+    }
+
+    // ---------------------------------------------------------------------
+    // Bill queries
+    // ---------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<BillDTO> getBillsByStudentId(String studentId) {
+        return studentBillRepository.findAllForStudent(studentId).stream()
+                .map(link -> toBillDto(link.getBill(), studentId))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<BillDTO> getDueBills(String studentId) {
+        return getBillsByStudentId(studentId).stream()
+                .filter(bill -> bill.getStatus() == BillDTO.BillStatus.DUE)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<BillDTO> getPaidBills(String studentId) {
+        return getBillsByStudentId(studentId).stream()
+                .filter(bill -> bill.getStatus() != BillDTO.BillStatus.DUE)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public BillDTO getBillById(String billId) {
+        return billRepository.findById(billId)
+                .map(bill -> toBillDto(bill, resolveStudentId(billId)))
+                .orElse(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentDTO> getPaymentsByBillId(String billId) {
+        return studentPaymentRepository.findAllForBill(billId).stream()
+                .map(this::toPaymentDto)
+                .toList();
+    }
+
+    // ---------------------------------------------------------------------
+    // Entity -> DTO mapping
+    // ---------------------------------------------------------------------
+
+    private String resolveStudentId(String billId) {
+        return studentBillRepository.findFirstByBill_IdOrderByIdAsc(billId)
+                .map(link -> link.getStudent().getStudentId())
+                .orElse(null);
+    }
+
+    private BillDTO toBillDto(Bill bill, String studentId) {
+        // Payments are scoped by (student, bill) exactly like the Student_Payment FKs.
+        List<PaymentDTO> payments = (studentId != null
+                ? studentPaymentRepository.findAllForStudentAndBill(studentId, bill.getId())
+                : studentPaymentRepository.findAllForBill(bill.getId()))
+                .stream()
+                .map(this::toPaymentDto)
+                .toList();
+
+        BigDecimal total = bill.getAmount();
+        BigDecimal paid = payments.stream()
+                .map(PaymentDTO::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal due = total.subtract(paid);
+
+        BillDTO dto = new BillDTO();
+        dto.setId(bill.getId());
+        dto.setStudentId(studentId);
+        dto.setDescription(bill.getDescription());
+        dto.setTotalAmount(total);
+        dto.setPaidAmount(paid);
+        dto.setDueAmount(due);
+        dto.setDueDate(bill.getDeadline());
+        dto.setStatus(deriveStatus(paid, due));
+        dto.setPayments(payments);
+        return dto;
+    }
+
+    private BillDTO.BillStatus deriveStatus(BigDecimal paid, BigDecimal due) {
+        if (paid.signum() == 0) {
+            return BillDTO.BillStatus.DUE;
         }
-        return new AuthResponse(false, "Invalid credentials", null, null);
+        return due.signum() <= 0 ? BillDTO.BillStatus.PAID : BillDTO.BillStatus.PARTIALLY_PAID;
     }
 
-    public List<Bill> getBillsByStudentId(String studentId) {
-        return bills.values().stream()
-            .filter(bill -> bill.getStudentId().equals(studentId))
-            .toList();
+    private PaymentDTO toPaymentDto(StudentPayment payment) {
+        return new PaymentDTO(
+                payment.getId(),
+                payment.getBill().getId(),
+                payment.getAmount(),
+                payment.getPaymentDate(),
+                payment.getPaymentMode(),
+                payment.getTransactionId(),
+                payment.getReceiptNumber());
     }
 
-    public List<Bill> getDueBills(String studentId) {
-        return bills.values().stream()
-            .filter(bill -> bill.getStudentId().equals(studentId) 
-                && bill.getStatus() == Bill.BillStatus.DUE)
-            .toList();
-    }
-
-    public List<Bill> getPaidBills(String studentId) {
-        return bills.values().stream()
-            .filter(bill -> bill.getStudentId().equals(studentId) 
-                && bill.getStatus() != Bill.BillStatus.DUE)
-            .toList();
-    }
-
-    public Bill getBillById(String billId) {
-        return bills.get(billId);
-    }
-
-    public List<Payment> getPaymentsByBillId(String billId) {
-        return billPayments.getOrDefault(billId, new ArrayList<>());
+    private StudentDTO toStudentDto(Student student) {
+        StudentDTO dto = new StudentDTO();
+        dto.setId(student.getStudentId());
+        dto.setUsername(student.getUsername());
+        dto.setName(student.getFirstName() + " " + student.getLastName());
+        dto.setEmail(student.getEmail());
+        dto.setCourse(student.getDomain());
+        return dto;
     }
 }
