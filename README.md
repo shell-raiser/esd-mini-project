@@ -3,8 +3,8 @@
 A minimal implementation of the "Student View Bill History" feature with:
 - Spring Boot backend (Java 21, Maven)
 - ReactJS frontend (Vite, React 18)
-- Static/mock data only - no real payment integration
-- Student login (static auth)
+- MySQL persistence (Spring Data JPA) - schema per the Academic-ERP class diagram
+- Student login (username/password stored in `students`)
 - View due bills and paid bills
 - Installment payments display with totals
 - PDF receipt download
@@ -19,16 +19,31 @@ bill-history-project/
 │   │   ├── controller/
 │   │   │   ├── AuthController.java
 │   │   │   └── BillController.java
-│   │   ├── model/
+│   │   ├── dto/                # API views (JSON contract for the frontend)
 │   │   │   ├── AuthRequest.java
 │   │   │   ├── AuthResponse.java
+│   │   │   ├── BillDTO.java
+│   │   │   ├── PaymentDTO.java
+│   │   │   └── StudentDTO.java
+│   │   ├── entity/             # JPA entities mapped to the class diagram
 │   │   │   ├── Bill.java
-│   │   │   ├── Payment.java
-│   │   │   └── Student.java
+│   │   │   ├── Student.java
+│   │   │   ├── StudentBill.java
+│   │   │   └── StudentPayment.java
+│   │   ├── repository/         # Spring Data JPA repositories
+│   │   │   ├── BillRepository.java
+│   │   │   ├── StudentBillRepository.java
+│   │   │   ├── StudentPaymentRepository.java
+│   │   │   └── StudentRepository.java
 │   │   └── service/
 │   │       ├── DataService.java
 │   │       └── ReceiptService.java
 │   └── pom.xml
+├── database/                # DB design doc + SQL scripts (run in this order)
+│   ├── DATABASE_DESIGN.md
+│   ├── create_bill_history.sql
+│   ├── alter_bill_history.sql
+│   └── insert_bill_history.sql
 └── frontend/                # React + Vite application
     ├── src/
     │   ├── components/
@@ -41,6 +56,21 @@ bill-history-project/
     ├── package.json
     └── vite.config.js
 ```
+
+## Database Setup
+
+The MySQL schema is owned by versioned SQL scripts (never auto-generated):
+
+```bash
+mysql -u root -p < database/create_bill_history.sql   # tables per class diagram
+mysql -u root -p < database/alter_bill_history.sql    # app-driven additions (login, receipts)
+mysql -u root -p < database/insert_bill_history.sql   # seed demo data
+```
+
+Connection settings live in `backend/src/main/resources/application.properties`
+(database `studentDB`). Hibernate runs with `ddl-auto=validate`. See
+[database/DATABASE_DESIGN.md](database/DATABASE_DESIGN.md) for the full
+class-diagram-to-table mapping.
 
 ## Features
 
