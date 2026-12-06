@@ -4,10 +4,11 @@ A minimal implementation of the "Student View Bill History" feature with:
 - Spring Boot backend (Java 21, Maven)
 - ReactJS frontend (Vite, React 18)
 - MySQL persistence (Spring Data JPA) - schema per the Academic-ERP class diagram
-- Student login (username/password stored in `students`)
-- View due bills and paid bills
+- **Google OAuth 2.0 login with RBAC** (Admin / Normal User roles, separate Google accounts)
+- View due bills and paid bills (users see only their own bills; admins can inspect any student)
 - Installment payments display with totals
 - PDF receipt download
+- Uniform JSON error handling for non-happy paths (401/403/404/400 instead of 500)
 
 ## Project Structure
 
@@ -17,20 +18,32 @@ bill-history-project/
 │   ├── src/main/java/com/student/billhistory/
 │   │   ├── BillHistoryApplication.java
 │   │   ├── controller/
-│   │   │   ├── AuthController.java
-│   │   │   └── BillController.java
+│   │   │   ├── AdminBillController.java   # ADMIN-only overview endpoints
+│   │   │   ├── AuthController.java        # /api/auth/me, /api/auth/logout
+│   │   │   └── BillController.java        # RBAC-scoped bill endpoints
+│   │   ├── security/           # Google OAuth2 login + RBAC
+│   │   │   ├── AppUserService.java
+│   │   │   ├── CustomOAuth2UserService.java
+│   │   │   ├── OAuthLoginSuccessHandler.java
+│   │   │   ├── OAuthLoginFailureHandler.java
+│   │   │   └── SecurityConfig.java
+│   │   ├── exception/
+│   │   │   └── GlobalExceptionHandler.java
 │   │   ├── dto/                # API views (JSON contract for the frontend)
-│   │   │   ├── AuthRequest.java
-│   │   │   ├── AuthResponse.java
+│   │   │   ├── AdminStudentDTO.java
+│   │   │   ├── ApiError.java
+│   │   │   ├── AuthMeResponse.java
 │   │   │   ├── BillDTO.java
 │   │   │   ├── PaymentDTO.java
 │   │   │   └── StudentDTO.java
 │   │   ├── entity/             # JPA entities mapped to the class diagram
+│   │   │   ├── AppUser.java
 │   │   │   ├── Bill.java
 │   │   │   ├── Student.java
 │   │   │   ├── StudentBill.java
 │   │   │   └── StudentPayment.java
 │   │   ├── repository/         # Spring Data JPA repositories
+│   │   │   ├── AppUserRepository.java
 │   │   │   ├── BillRepository.java
 │   │   │   ├── StudentBillRepository.java
 │   │   │   ├── StudentPaymentRepository.java
@@ -43,7 +56,9 @@ bill-history-project/
 │   ├── DATABASE_DESIGN.md
 │   ├── create_bill_history.sql
 │   ├── alter_bill_history.sql
-│   └── insert_bill_history.sql
+│   ├── insert_bill_history.sql
+│   ├── alter_oauth_rbac.sql
+│   └── insert_oauth_rbac.sql
 └── frontend/                # React + Vite application
     ├── src/
     │   ├── components/
@@ -65,6 +80,8 @@ The MySQL schema is owned by versioned SQL scripts (never auto-generated):
 mysql -u root -p < database/create_bill_history.sql   # tables per class diagram
 mysql -u root -p < database/alter_bill_history.sql    # app-driven additions (login, receipts)
 mysql -u root -p < database/insert_bill_history.sql   # seed demo data
+mysql -u root -p < database/alter_oauth_rbac.sql      # app_users table (RBAC)
+mysql -u root -p < database/insert_oauth_rbac.sql     # ADMIN + USER Google accounts
 ```
 
 Connection settings live in `backend/src/main/resources/application.properties`
@@ -74,17 +91,50 @@ class-diagram-to-table mapping.
 
 ## Features
 
-1. **Student Login**: Static authentication with username/password
-2. **View All Bills**: Tabbed view for All, Due, and Paid bills
+1. **Google OAuth Login**: separate Google accounts for Admin and Normal User (RBAC)
+2. **View All Bills**: Tabbed view for All, Due, and Paid bills (USER: own bills only; ADMIN: all students)
 3. **Bill Details**: Shows description, due date, total/paid/due amounts
 4. **Installment Payments**: Displays each payment with receipt number, date, amount, mode, transaction ID
 5. **Payment Totals**: Shows total paid amount for bills with multiple installments
 6. **PDF Receipt Download**: Generates professional fee receipt PDF using iText
+7. **Error handling**: 401/403/404/400 JSON responses for expected failures, no stack traces
 
-## Demo Credentials
+## Demo Accounts (Google OAuth)
 
-- **Username**: `student1`
-- **Password**: `password123`
+| Role | Google email | What it can see |
+|---|---|---|
+| **ADMIN** | `shaileshuniv@gmail.com` | All students' bills (`/api/admin/**`), student picker in the UI |
+| **USER** | `shaileshunivpg@gmail.com` | Only `STU001` bills (linked via `students.email`) |
+
+Only these two emails are allowed. Any other Google account is rejected with
+`?error=not_authorized` on the login page. Role mapping is configured via
+`app.security.admin-emails` / `app.security.user-emails` in `application.properties`.
+
+## Google Cloud Console setup (one-time, free)
+
+The gcloud CLI is configured with project **`sdpproj-e2ab1`** (`sdpproj`). The old
+`gcloud iap oauth-*` commands are deprecated/shut down (Mar 2026) and only supported
+workspace accounts, so create the OAuth client in the Console UI:
+
+1. Open <https://console.cloud.google.com/apis/credentials?project=sdpproj-e2ab1>.
+2. Configure the **OAuth consent screen** (Google Auth Platform → Branding):
+   - User type: **External**; app name e.g. `ESD Bill History`; support email = your account.
+   - Under **Audience → Test users**, add **both** `shaileshuniv@gmail.com` and
+     `shaileshunivpg@gmail.com` (while the app is in *Testing*, only test users can log in — exactly what we want).
+3. **Credentials → Create credentials → OAuth client ID → Web application**:
+   - Authorized redirect URI: `http://localhost:8080/login/oauth2/code/google`
+   - Copy the **Client ID** and **Client secret**.
+4. Put them in the *git-ignored* local file `backend/src/main/resources/application.properties`
+   (or export `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` env vars):
+   ```properties
+   spring.security.oauth2.client.registration.google.client-id=<your client ID>
+   spring.security.oauth2.client.registration.google.client-secret=<your client secret>
+   ```
+5. Restart the backend, open <http://localhost:5173>, click **Sign in with Google**,
+   and log in with each demo account in turn.
+
+**Cost**: OAuth consent screen + OAuth client IDs are free. No IAP, load balancer,
+or other billable gcloud resource is used. `gcloud services enable` is not needed.
 
 ## Sample Data
 
@@ -130,18 +180,35 @@ cd frontend && npm run build
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/auth/login` | Student login |
-| GET | `/api/bills/student/{studentId}` | Get all bills for student |
-| GET | `/api/bills/student/{studentId}/due` | Get due bills |
-| GET | `/api/bills/student/{studentId}/paid` | Get paid/partially paid bills |
-| GET | `/api/bills/{billId}` | Get bill by ID |
+| GET | `/api/auth/me` | Current session: email, name, role, linked studentId (public so the SPA can probe) |
+| POST | `/api/auth/logout` | Destroy the session |
+| GET | `/oauth2/authorization/google` | Start the Google OAuth login flow (server root, not `/api`) |
+| GET | `/api/bills/me` | Logged-in user's bills (ADMIN: optional `?studentId=`) |
+| GET | `/api/bills/me/due` / `/api/bills/me/paid` | Due / paid bills of the logged-in user |
+| GET | `/api/bills/{billId}` | Get bill by ID (USER: own bills only) |
 | GET | `/api/bills/{billId}/payments` | Get payments for a bill |
 | GET | `/api/bills/{billId}/receipt` | Download PDF receipt |
+| GET | `/api/admin/students` | **ADMIN only**: student picker data |
+| GET | `/api/admin/bills?studentId=` | **ADMIN only**: all bills, optionally filtered |
+
+All `/api/**` calls require a session except `/api/auth/me` and `/api/auth/logout`;
+unauthenticated XHR gets a JSON 401 and a normal user hitting `/api/admin/**` gets a JSON 403.
+
+## Where to change things (for the viva)
+
+| I want to change... | Edit |
+|---|---|
+| Roles / which Google emails may log in | `app.security.admin-emails`, `app.security.user-emails` in `application.properties`; `AppUserService`; `database/insert_oauth_rbac.sql` |
+| Which bills a user may see | `BillController.resolveTargetStudentId()` / `requireBillAccess()`; `student_bills` seed rows |
+| The class-diagram schema | `database/create_bill_history.sql` + JPA entities in `backend/.../entity/` |
+| Derived bill status / totals | `DataService.toBillDto()` and `deriveStatus()` |
+| Login/redirect UI | `frontend/src/components/Login.jsx`, `App.jsx` (and `app.oauth.frontend-url` in properties) |
+| Error responses | `exception/GlobalExceptionHandler.java`, security entry-point/denied handlers in `SecurityConfig` |
 
 ## Tech Stack
 
-- **Backend**: Spring Boot 3.2.5, Java 21, Maven, iText 5.5.13 (PDF generation), Lombok
-- **Frontend**: React 18, Vite 5, Axios (HTTP client)
+- **Backend**: Spring Boot 3.2.5, Java 21, Maven, Spring Data JPA (MySQL 8/9), Spring Security + OAuth2 Client, iText 5.5.13 (PDF generation), Lombok
+- **Frontend**: React 18, Vite 5, Axios (session cookies via `withCredentials`)
 
 ## License
 

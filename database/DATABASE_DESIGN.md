@@ -14,6 +14,7 @@ Only the classes required by *Student View Bill History* are implemented:
 | `Bills` | ✅ Implemented → table `bills` |
 | `Student_Bills` | ✅ Implemented → table `student_bills` |
 | `Student_Payment` | ✅ Implemented → table `student_payment` |
+| *(application-specific)* | ✅ `app_users` — Google OAuth accounts + RBAC role (not in the class diagram) |
 | `Domains`, `Specialisation`, `Placement` | ⏳ Out of scope — referenced columns on `students` are created without constraints (planned FKs in `alter_bill_history.sql`) |
 | All other classes (Courses, Hostel, Alumni, Employees, Organisations, …) | ❌ Not required by this feature |
 
@@ -29,6 +30,7 @@ Only the classes required by *Student View Bill History* are implemented:
 | `Bills` | `bills` | One fee bill raised by the university |
 | `Student_Bills` | `student_bills` | Join entity: a bill **issued to** a student (resolves the M:N association) |
 | `Student_Payment` | `student_payment` | One payment transaction / installment by a student against a bill |
+| *(app table, added by `alter_oauth_rbac.sql`)* | `app_users` | Google account allowed to sign in, with its RBAC role |
 
 ### 2.2 Attribute mapping
 
@@ -79,6 +81,17 @@ Only the classes required by *Student View Bill History* are implemented:
 | `amount` | `amount` | `DECIMAL(10,2)` | `NOT NULL`, `CHECK (> 0)` |
 | `payment_date` | `payment_date` | `DATETIME` | `NOT NULL`, indexed |
 
+**`app_users` (Google OAuth + RBAC, not in class diagram) → `app_users`**
+
+| Column | Type | Constraints / purpose |
+|---|---|---|
+| `email` | `VARCHAR(100)` | PK - Google account email, e.g. `shaileshunivpg@gmail.com` |
+| `full_name` | `VARCHAR(100)` | Name from the Google profile |
+| `role` | `VARCHAR(20)` | `CHECK (role IN ('ADMIN','USER'))` - RBAC role from the email whitelist |
+| `picture_url` | `VARCHAR(500)` | Google profile picture |
+| `last_login_at` | `DATETIME` | Last successful Google login |
+| `created_at` | `DATETIME` | Row creation time (`DEFAULT CURRENT_TIMESTAMP`) |
+
 ### 2.3 Association mapping
 
 | UML association | Implementation |
@@ -87,6 +100,7 @@ Only the classes required by *Student View Bill History* are implemented:
 | `Students` 1:N `Student_Payment` | FK `student_payment.student_id` |
 | `Bills` 1:N `Student_Payment` | FK `student_payment.bill_id` — a payment targets exactly one bill |
 | `Students` → `Domains` / `Specialisation` / `Placement` | Columns reserved on `students`; FK constraints deferred until those modules exist |
+| `app_users.email` ↔ `students.email` | Logical link (no FK): the Google account owns the student record whose bill history it may view |
 
 ### 2.4 ER diagram
 
@@ -96,6 +110,7 @@ erDiagram
     BILLS    ||--o{ STUDENT_BILLS : "issued to"
     STUDENTS ||--o{ STUDENT_PAYMENT : "makes"
     BILLS    ||--o{ STUDENT_PAYMENT : "paid via"
+    APP_USERS ||..o{ STUDENTS : "owns (email match, no FK)"
 
     STUDENTS {
         varchar student_id PK
@@ -135,6 +150,14 @@ erDiagram
         varchar payment_mode
         varchar transaction_id
         varchar receipt_number UK
+    }
+    APP_USERS {
+        varchar email PK
+        varchar full_name
+        varchar role "ADMIN | USER"
+        varchar picture_url
+        datetime last_login_at
+        datetime created_at
     }
 ```
 
@@ -178,6 +201,7 @@ Natural keys (`STU001`, `BILL001`, `PAY001`) match the seeded demo data and the 
 | `bills` | `Bill` | `BillRepository` |
 | `student_bills` | `StudentBill` | `StudentBillRepository` — `findAllForStudent()` (JOIN FETCH), `findFirstByBill_IdOrderByIdAsc()` |
 | `student_payment` | `StudentPayment` | `StudentPaymentRepository` — `findAllForBill()`, `findAllForStudentAndBill()` |
+| `app_users` | `AppUser` | `AppUserRepository` (id = email) |
 
 Old in-memory model classes were replaced: `model.*` → **`entity.*`** (JPA) + **`dto.*`** (`StudentDTO`, `BillDTO`, `PaymentDTO`, `AuthRequest`, `AuthResponse`). DTOs keep the exact JSON contract the React frontend expects — derived fields (`totalAmount`, `paidAmount`, `dueAmount`, `status`, `dueDate`) are filled by `DataService`.
 
@@ -194,12 +218,25 @@ All scripts live in `database/`:
 | 1 | `create_bill_history.sql` | Creates `studentDB` + the 4 tables **per the class diagram** (keys, FKs, CHECKs, indexes) |
 | 2 | `alter_bill_history.sql` | Additive, app-driven evolution (login + receipt columns, extra indexes, planned FKs) |
 | 3 | `insert_bill_history.sql` | Seed data (1 student, 4 bills, 4 issued-bill links, 5 payments) |
+| 4 | `alter_oauth_rbac.sql` | Create `app_users` (Google OAuth accounts + RBAC role) |
+| 5 | `insert_oauth_rbac.sql` | Seed the ADMIN and USER Google accounts; link the USER email to `STU001` |
 
 ```bash
 mysql -u root -p < database/create_bill_history.sql
 mysql -u root -p < database/alter_bill_history.sql
 mysql -u root -p < database/insert_bill_history.sql
+mysql -u root -p < database/alter_oauth_rbac.sql    # new: OAuth/RBAC
+mysql -u root -p < database/insert_oauth_rbac.sql   # new: two demo accounts
 ```
+
+### 5.1 Google OAuth / RBAC design notes
+
+- Login is via **Google OAuth 2.0** (`/oauth2/authorization/google`); Spring Security keeps a server-side session, and the SPA calls `/api/auth/me` with its cookie.
+- `app.security.admin-emails` / `app.security.user-emails` in `application.properties` are the role allow-lists:
+  - `shaileshuniv@gmail.com` → `ADMIN` (can view all students' bills via `/api/admin/**`)
+  - `shaileshunivpg@gmail.com` → `USER` (can only view bills of the student record with the same email)
+- The role is re-derived and persisted in `app_users` on every login; other Google accounts are rejected with a clean redirect (`?error=not_authorized`).
+- The USER's student record is found by `students.email = app_users.email` — the demo seed links `STU001` to the USER account.
 
 After seeding, the demo data matches the README exactly:
 
