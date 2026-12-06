@@ -1,6 +1,3 @@
-# Copy this file to application.properties (it is git-ignored) and fill in your
-# local credentials. Never commit real credentials to version control.
-
 server.port=8080
 spring.application.name=bill-history
 
@@ -26,3 +23,17 @@ spring.jpa.hibernate.ddl-auto=validate
 spring.jpa.open-in-view=false
 spring.jpa.show-sql=true
 spring.jpa.properties.hibernate.format_sql=true
+# ---- Google OAuth 2.0 (Spring Security) -----------------------------------
+# Create the OAuth client in Google Cloud Console (project sdpproj-e2ab1),
+# redirect URI: http://localhost:8080/login/oauth2/code/google
+spring.security.oauth2.client.registration.google.client-id=${GOOGLE_OAUTH_CLIENT_ID:REPLACE_WITH_CLIENT_ID}
+spring.security.oauth2.client.registration.google.client-secret=${GOOGLE_OAUTH_CLIENT_SECRET:REPLACE_WITH_CLIENT_SECRET}
+spring.security.oauth2.client.registration.google.scope=openid,profile,email
+
+# ---- RBAC (Deliverable: Admin / Normal User roles) -------------------------
+# Comma-separated allow-lists; anyone else is denied at login time.
+app.security.admin-emails=shaileshuniv@gmail.com
+app.security.user-emails=shaileshunivpg@gmail.com
+
+# Where Spring Security redirects after login/logout (the React dev server)
+app.oauth.frontend-url=http://localhost:5173
