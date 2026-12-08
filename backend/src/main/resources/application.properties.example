@@ -23,6 +23,7 @@ spring.jpa.hibernate.ddl-auto=validate
 spring.jpa.open-in-view=false
 spring.jpa.show-sql=true
 spring.jpa.properties.hibernate.format_sql=true
+
 # ---- Google OAuth 2.0 (Spring Security) -----------------------------------
 # Create the OAuth client in Google Cloud Console (project sdpproj-e2ab1),
 # redirect URI: http://localhost:8080/login/oauth2/code/google
@@ -37,3 +38,13 @@ app.security.user-emails=shaileshunivpg@gmail.com
 
 # Where Spring Security redirects after login/logout (the React dev server)
 app.oauth.frontend-url=http://localhost:5173
+
+# ---- JWT Configuration -----------------------------------------------------
+# Secret key for signing JWTs (HS256). Use a strong base64-encoded key in production!
+# Generate with: openssl rand -base64 32
+# If not set, a random key is generated at startup (NOT suitable for production/multi-instance).
+app.jwt.secret=${JWT_SECRET:}
+# Token issuer claim
+app.jwt.issuer=bill-history
+# Access token validity in minutes
+app.jwt.access-token-validity-minutes=60

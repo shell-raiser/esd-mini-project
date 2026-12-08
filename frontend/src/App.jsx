@@ -1,47 +1,123 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import axios from 'axios'
 import './App.css'
 import Login from './components/Login'
 import BillHistory from './components/BillHistory'
 
 const API_BASE = 'http://localhost:8080/api'
+const TOKEN_KEY = 'bill_history_jwt'
+
+const LogoIcon = () => (
+  <svg viewBox="0 0 32 32" width="32" height="32" fill="none" aria-hidden="true">
+    <rect width="32" height="32" rx="8" fill="var(--primary)"/>
+    <path d="M8 12h16M8 16h12M8 20h8" stroke="white" strokeWidth="2.5" strokeLinecap="round"/>
+  </svg>
+)
 
 function App() {
   const [user, setUser] = useState(null)
-  const [checkingSession, setCheckingSession] = useState(true)
+  const [checkingAuth, setCheckingAuth] = useState(true)
 
-  // Google OAuth creates a server-side session; ask the backend who is logged in.
-  // withCredentials sends the JSESSIONID cookie on cross-origin (5173 -> 8080) calls.
-  useEffect(() => {
-    axios.get(`${API_BASE}/auth/me`, { withCredentials: true })
-      .then((response) => setUser(response.data.authenticated ? response.data : null))
-      .catch(() => setUser(null))
-      .finally(() => setCheckingSession(false))
+  // Create axios instance with JWT interceptor
+  const api = useCallback(() => {
+    const instance = axios.create({ baseURL: API_BASE })
+    instance.interceptors.request.use((config) => {
+      const token = localStorage.getItem(TOKEN_KEY)
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`
+      }
+      return config
+    })
+    // Handle 401 globally - clear token and reload
+    instance.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        if (error.response?.status === 401) {
+          localStorage.removeItem(TOKEN_KEY)
+          window.location.reload()
+        }
+        return Promise.reject(error)
+      }
+    )
+    return instance
   }, [])
 
+  // Check for stored token on app load
+  useEffect(() => {
+    const token = localStorage.getItem(TOKEN_KEY)
+    if (token) {
+      // Validate token with backend
+      api().get('/auth/me')
+        .then((response) => {
+          if (response.data.authenticated) {
+            setUser(response.data)
+          } else {
+            localStorage.removeItem(TOKEN_KEY)
+          }
+        })
+        .catch(() => {
+          localStorage.removeItem(TOKEN_KEY)
+        })
+        .finally(() => setCheckingAuth(false))
+    } else {
+      setCheckingAuth(false)
+    }
+  }, [api])
+
+  // Called by Login component after successful OAuth + token validation
+  const handleLogin = (userData) => {
+    // Token is already in URL fragment - extract and store it
+    const hash = window.location.hash.substring(1)
+    const params = new URLSearchParams(hash)
+    const token = params.get('token')
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token)
+    }
+    setUser(userData)
+  }
+
   const handleLogout = async () => {
+    const token = localStorage.getItem(TOKEN_KEY)
     try {
-      await axios.post(`${API_BASE}/auth/logout`, {}, { withCredentials: true })
+      if (token) {
+        await api().post('/auth/logout')
+      }
     } finally {
+      localStorage.removeItem(TOKEN_KEY)
       setUser(null)
     }
   }
 
-  if (checkingSession) {
-    return <div className="app"><p style={{ textAlign: 'center', padding: '2rem' }}>Checking session...</p></div>
+  if (checkingAuth) {
+    return (
+      <div className="app">
+        <div className="loading-state">
+          <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="var(--primary)" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" strokeOpacity="0.25"/>
+            <path d="M12 2a10 10 0 0 1 10 10">
+              <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="1s" repeatCount="indefinite"/>
+            </path>
+          </svg>
+          <p>Checking authentication...</p>
+        </div>
+      </div>
+    )
   }
 
   if (!user) {
-    return <Login apiBase={API_BASE} />
+    return <Login apiBase={API_BASE} onLogin={handleLogin} />
   }
 
   return (
     <div className="app">
       <header className="header">
         <div className="header-content">
-          <h1>Student Bill History</h1>
+          <div className="header-brand">
+            <LogoIcon />
+            <h1>Student<span>Bill History</span></h1>
+          </div>
           <div className="user-info">
-            <span>Welcome, {user.name || user.email}</span>
+            <span className="name">Welcome, {user.name || user.email}</span>
             <span className={`role-badge ${user.role?.toLowerCase()}`}>{user.role}</span>
             <button className="btn-logout" onClick={handleLogout}>Logout</button>
           </div>

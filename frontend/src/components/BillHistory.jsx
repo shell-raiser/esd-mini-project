@@ -1,6 +1,13 @@
 import { useState, useEffect } from 'react'
 import axios from 'axios'
 
+const TOKEN_KEY = 'bill_history_jwt'
+
+function getAuthHeaders() {
+  const token = localStorage.getItem(TOKEN_KEY)
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 function BillHistory({ user, apiBase }) {
   const isAdmin = user.role === 'ADMIN'
   const [activeTab, setActiveTab] = useState('all')
@@ -14,7 +21,7 @@ function BillHistory({ user, apiBase }) {
   // Admin can inspect any student's bills; normal users are pinned to their own.
   useEffect(() => {
     if (!isAdmin) return
-    axios.get(`${apiBase}/admin/students`, { withCredentials: true })
+    axios.get(`${apiBase}/admin/students`, { headers: getAuthHeaders() })
       .then((response) => setStudents(response.data))
       .catch(() => { /* the bills view still works without the picker */ })
   }, [apiBase, isAdmin])
@@ -23,15 +30,13 @@ function BillHistory({ user, apiBase }) {
     fetchBills()
   }, [activeTab, selectedStudentId])
 
-  const requestOptions = { withCredentials: true }
-
   const fetchBills = async () => {
     setLoading(true)
     setError('')
     try {
       // Admin without a selection sees the system-wide overview.
       if (isAdmin && !selectedStudentId) {
-        const response = await axios.get(`${apiBase}/admin/bills`, requestOptions)
+        const response = await axios.get(`${apiBase}/admin/bills`, { headers: getAuthHeaders() })
         const all = response.data
         setBills(activeTab === 'due' ? all.filter((b) => b.status === 'DUE')
           : activeTab === 'paid' ? all.filter((b) => b.status !== 'DUE')
@@ -41,7 +46,7 @@ function BillHistory({ user, apiBase }) {
 
       const suffix = activeTab === 'due' ? '/due' : activeTab === 'paid' ? '/paid' : ''
       const query = selectedStudentId ? `?studentId=${encodeURIComponent(selectedStudentId)}` : ''
-      const response = await axios.get(`${apiBase}/bills/me${suffix}${query}`, requestOptions)
+      const response = await axios.get(`${apiBase}/bills/me${suffix}${query}`, { headers: getAuthHeaders() })
       setBills(response.data)
     } catch (err) {
       const status = err.response?.status
@@ -59,7 +64,7 @@ function BillHistory({ user, apiBase }) {
     setDownloading(billId)
     try {
       const response = await axios.get(`${apiBase}/bills/${billId}/receipt`, {
-        ...requestOptions,
+        headers: getAuthHeaders(),
         responseType: 'blob',
       })
       const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }))
