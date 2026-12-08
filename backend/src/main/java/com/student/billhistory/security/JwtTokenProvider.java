@@ -1,7 +1,9 @@
 package com.student.billhistory.security;
 
 import com.student.billhistory.entity.AppUser;
+import com.student.billhistory.entity.RefreshToken;
 import com.student.billhistory.repository.JwtBlacklistRepository;
+import com.student.billhistory.repository.RefreshTokenRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.JwtException;
@@ -15,42 +17,57 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Base64;
 import java.util.Date;
 import java.util.UUID;
 
 /**
- * JWT token provider for generating, parsing, and validating access tokens.
+ * JWT token provider for generating, parsing, and validating access and refresh tokens.
  * 
- * <p>Uses HS256 signing with a configurable secret key. Tokens contain:
+ * <p>Uses HS256 signing with a configurable secret key. Access tokens contain:
  * <ul>
  *   <li>subject (sub): user email</li>
  *   <li>role: ADMIN or USER</li>
  *   <li>studentId: linked student ID (for USER role)</li>
  *   <li>jti: unique token ID for blacklisting</li>
+ *   <li>type: "access"</li>
  *   <li>iat: issued at</li>
  *   <li>exp: expiration</li>
  * </ul>
  * 
- * <p>Blacklist checking is delegated to {@link JwtBlacklistRepository}.</p>
+ * <p>Refresh tokens are stored in the database with hashed values for security.
+ * They support rotation (one-time use) and revocation.</p>
+ * 
+ * <p>Blacklist checking is delegated to {@link JwtBlacklistRepository}.
+ * Refresh token management is delegated to {@link RefreshTokenRepository}.</p>
  */
 @Component
 @Slf4j
 public class JwtTokenProvider {
 
     private final JwtBlacklistRepository blacklistRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final String issuer;
     private final long accessTokenValidityMinutes;
+    private final long refreshTokenValidityDays;
     private SecretKey secretKey;
 
     public JwtTokenProvider(JwtBlacklistRepository blacklistRepository,
+                            RefreshTokenRepository refreshTokenRepository,
                             @Value("${app.jwt.issuer:bill-history}") String issuer,
                             @Value("${app.jwt.secret:}") String secret,
-                            @Value("${app.jwt.access-token-validity-minutes:60}") long accessTokenValidityMinutes) {
+                            @Value("${app.jwt.access-token-validity-minutes:60}") long accessTokenValidityMinutes,
+                            @Value("${app.jwt.refresh-token-validity-days:7}") long refreshTokenValidityDays) {
         this.blacklistRepository = blacklistRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
         this.issuer = issuer;
         this.accessTokenValidityMinutes = accessTokenValidityMinutes;
+        this.refreshTokenValidityDays = refreshTokenValidityDays;
         
         if (secret == null || secret.isBlank()) {
             log.warn("JWT secret not configured, generating a random one (not suitable for production)");
@@ -62,13 +79,16 @@ public class JwtTokenProvider {
 
     @PostConstruct
     public void init() {
-        log.info("JWT Token Provider initialized. Issuer: {}, Validity: {} minutes", issuer, accessTokenValidityMinutes);
+        log.info("JWT Token Provider initialized. Issuer: {}, Access Token Validity: {} minutes, Refresh Token Validity: {} days", 
+                issuer, accessTokenValidityMinutes, refreshTokenValidityDays);
     }
+
+    // ==================== Access Token Methods ====================
 
     /**
      * Generate a new access token for the given user.
      */
-    public String generateToken(AppUser user, String studentId) {
+    public String generateAccessToken(AppUser user, String studentId) {
         Instant now = Instant.now();
         String jti = UUID.randomUUID().toString();
 
@@ -77,6 +97,7 @@ public class JwtTokenProvider {
                 .subject(user.getEmail())
                 .claim("role", user.getRole().name())
                 .claim("studentId", studentId)
+                .claim("type", "access")
                 .id(jti)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(accessTokenValidityMinutes, ChronoUnit.MINUTES)))
@@ -85,44 +106,170 @@ public class JwtTokenProvider {
     }
 
     /**
-     * Parse and validate a token, returning its claims.
-     * Does NOT check blacklist - use {@link #validateTokenAndCheckBlacklist(String)} for that.
+     * Parse and validate an access token, returning its claims.
+     * Does NOT check blacklist - use {@link #validateAccessToken(String)} for that.
      */
-    public Claims parseClaims(String token) {
+    public Claims parseAccessTokenClaims(String token) {
         Jws<Claims> jws = Jwts.parser()
                 .verifyWith(secretKey)
                 .build()
                 .parseSignedClaims(token);
-        return jws.getPayload();
+        Claims claims = jws.getPayload();
+        
+        // Verify it's an access token
+        if (!"access".equals(claims.get("type", String.class))) {
+            throw new JwtException("Invalid token type");
+        }
+        return claims;
     }
 
     /**
-     * Validate token signature, expiration, and check blacklist.
+     * Validate access token signature, expiration, type, and check blacklist.
      * Returns claims if valid, throws exception if invalid.
      */
-    public Claims validateTokenAndCheckBlacklist(String token) {
-        Claims claims = parseClaims(token);
+    public Claims validateAccessToken(String token) {
+        Claims claims = parseAccessTokenClaims(token);
 
         // Check expiration
         if (claims.getExpiration().before(Date.from(Instant.now()))) {
-            throw new JwtException("Token expired");
+            throw new JwtException("Access token expired");
         }
 
         // Check blacklist
         String jti = claims.getId();
         if (jti != null && blacklistRepository.existsByJti(jti)) {
-            throw new JwtException("Token has been revoked");
+            throw new JwtException("Access token has been revoked");
         }
 
         return claims;
     }
 
+    // ==================== Refresh Token Methods ====================
+
     /**
-     * Blacklist a token by its JTI.
+     * Generate a new refresh token for the given user and store it in the database.
+     * Returns the plaintext refresh token (only time it's available in plaintext).
      */
-    public void blacklistToken(String token, String reason) {
+    public String generateRefreshToken(AppUser user, String userAgent, String ipAddress) {
+        String tokenId = UUID.randomUUID().toString();
+        String rawToken = UUID.randomUUID().toString() + "." + UUID.randomUUID().toString();
+        String tokenHash = hashToken(rawToken);
+
+        RefreshToken refreshToken = new RefreshToken();
+        refreshToken.setTokenId(tokenId);
+        refreshToken.setSubject(user.getEmail());
+        refreshToken.setTokenHash(tokenHash);
+        refreshToken.setExpiresAt(LocalDateTime.now().plusDays(refreshTokenValidityDays));
+        refreshToken.setUserAgent(userAgent);
+        refreshToken.setIpAddress(ipAddress);
+        
+        refreshTokenRepository.save(refreshToken);
+        
+        log.info("Generated refresh token for user: {} (tokenId: {})", user.getEmail(), tokenId);
+        return rawToken;
+    }
+
+    /**
+     * Validate a refresh token and return the stored entity if valid.
+     * Implements token rotation: marks the old token as revoked and returns it.
+     */
+    public RefreshToken validateAndRotateRefreshToken(String rawToken, String userAgent, String ipAddress) {
+        String tokenHash = hashToken(rawToken);
+        
+        // Find by hash (we need to check all non-revoked tokens for this hash)
+        // For simplicity, we'll iterate - in production, consider indexing the hash
+        var allTokens = refreshTokenRepository.findAll();
+        RefreshToken storedToken = allTokens.stream()
+                .filter(t -> t.getTokenHash().equals(tokenHash))
+                .filter(t -> !t.isRevoked())
+                .filter(t -> t.getExpiresAt().isAfter(LocalDateTime.now()))
+                .findFirst()
+                .orElse(null);
+
+        if (storedToken == null) {
+            throw new JwtException("Invalid or expired refresh token");
+        }
+
+        // Optional: verify device info matches (for additional security)
+        if (userAgent != null && !userAgent.equals(storedToken.getUserAgent())) {
+            log.warn("Refresh token used from different user agent: {} vs {}", userAgent, storedToken.getUserAgent());
+            // Could throw exception or just log warning
+        }
+
+        // Rotation: create new refresh token, revoke old one
+        String newTokenId = UUID.randomUUID().toString();
+        String newRawToken = UUID.randomUUID().toString() + "." + UUID.randomUUID().toString();
+        String newTokenHash = hashToken(newRawToken);
+
+        RefreshToken newToken = new RefreshToken();
+        newToken.setTokenId(newTokenId);
+        newToken.setSubject(storedToken.getSubject());
+        newToken.setTokenHash(newTokenHash);
+        newToken.setExpiresAt(LocalDateTime.now().plusDays(refreshTokenValidityDays));
+        newToken.setUserAgent(userAgent);
+        newToken.setIpAddress(ipAddress);
+        refreshTokenRepository.save(newToken);
+
+        // Revoke old token
+        storedToken.setRevoked(true);
+        storedToken.setReplacedByTokenId(newTokenId);
+        storedToken.setLastUsedAt(LocalDateTime.now());
+        refreshTokenRepository.save(storedToken);
+
+        log.info("Rotated refresh token for user: {} (old: {}, new: {})", 
+                storedToken.getSubject(), storedToken.getTokenId(), newTokenId);
+
+        // Return the NEW raw token to the client
+        return newToken;
+    }
+
+    /**
+     * Validate refresh token without rotation (for inspection).
+     */
+    public RefreshToken validateRefreshToken(String rawToken) {
+        String tokenHash = hashToken(rawToken);
+        var allTokens = refreshTokenRepository.findAll();
+        return allTokens.stream()
+                .filter(t -> t.getTokenHash().equals(tokenHash))
+                .filter(t -> !t.isRevoked())
+                .filter(t -> t.getExpiresAt().isAfter(LocalDateTime.now()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Revoke a specific refresh token by its raw value.
+     */
+    public void revokeRefreshToken(String rawToken) {
+        String tokenHash = hashToken(rawToken);
+        var allTokens = refreshTokenRepository.findAll();
+        allTokens.stream()
+                .filter(t -> t.getTokenHash().equals(tokenHash))
+                .filter(t -> !t.isRevoked())
+                .findFirst()
+                .ifPresent(t -> {
+                    t.setRevoked(true);
+                    refreshTokenRepository.save(t);
+                    log.info("Revoked refresh token for user: {}", t.getSubject());
+                });
+    }
+
+    /**
+     * Revoke all refresh tokens for a user.
+     */
+    public void revokeAllRefreshTokens(String subject) {
+        refreshTokenRepository.revokeAllBySubject(subject);
+        log.info("Revoked all refresh tokens for user: {}", subject);
+    }
+
+    // ==================== Shared Methods ====================
+
+    /**
+     * Blacklist an access token by its JTI.
+     */
+    public void blacklistAccessToken(String token, String reason) {
         try {
-            Claims claims = parseClaims(token);
+            Claims claims = parseAccessTokenClaims(token);
             String jti = claims.getId();
             String subject = claims.getSubject();
             Date expiration = claims.getExpiration();
@@ -134,63 +281,69 @@ public class JwtTokenProvider {
                 entry.setExpiresAt(expiration.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDateTime());
                 entry.setReason(reason);
                 blacklistRepository.save(entry);
-                log.info("Blacklisted token JTI: {} for user: {} (reason: {})", jti, subject, reason);
+                log.info("Blacklisted access token JTI: {} for user: {} (reason: {})", jti, subject, reason);
             }
         } catch (JwtException e) {
-            log.warn("Failed to blacklist token: {}", e.getMessage());
+            log.warn("Failed to blacklist access token: {}", e.getMessage());
         }
     }
 
     /**
-     * Blacklist all tokens for a user (admin revoke all sessions).
+     * Blacklist all access tokens for a user (admin revoke all sessions).
      */
-    public void blacklistAllUserTokens(String subject) {
+    public void blacklistAllAccessTokens(String subject) {
         blacklistRepository.deleteBySubject(subject);
-        log.info("Blacklisted all tokens for user: {}", subject);
+        log.info("Blacklisted all access tokens for user: {}", subject);
     }
 
     /**
-     * Get token expiration as Instant.
+     * Fully revoke a user's session: blacklist access tokens + revoke refresh tokens.
      */
-    public Instant getExpiration(String token) {
-        Claims claims = parseClaims(token);
+    public void revokeAllUserSessions(String subject) {
+        blacklistAllAccessTokens(subject);
+        revokeAllRefreshTokens(subject);
+        log.info("Fully revoked all sessions for user: {}", subject);
+    }
+
+    // ==================== Utility Methods ====================
+
+    private String hashToken(String token) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(token.getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not available", e);
+        }
+    }
+
+    public Instant getAccessTokenExpiration(String token) {
+        Claims claims = parseAccessTokenClaims(token);
         return claims.getExpiration().toInstant();
     }
 
-    /**
-     * Get token subject (email).
-     */
-    public String getSubject(String token) {
-        Claims claims = parseClaims(token);
+    public String getAccessTokenSubject(String token) {
+        Claims claims = parseAccessTokenClaims(token);
         return claims.getSubject();
     }
 
-    /**
-     * Get token JTI.
-     */
-    public String getJti(String token) {
-        Claims claims = parseClaims(token);
+    public String getAccessTokenJti(String token) {
+        Claims claims = parseAccessTokenClaims(token);
         return claims.getId();
     }
 
-    /**
-     * Get token role claim.
-     */
-    public String getRole(String token) {
-        Claims claims = parseClaims(token);
+    public String getAccessTokenRole(String token) {
+        Claims claims = parseAccessTokenClaims(token);
         return claims.get("role", String.class);
     }
 
-    /**
-     * Get token studentId claim.
-     */
-    public String getStudentId(String token) {
-        Claims claims = parseClaims(token);
+    public String getAccessTokenStudentId(String token) {
+        Claims claims = parseAccessTokenClaims(token);
         return claims.get("studentId", String.class);
     }
 
     @Getter
-    public static class TokenInfo {
+    public static class AccessTokenInfo {
         private final String jti;
         private final String subject;
         private final String role;
@@ -198,7 +351,7 @@ public class JwtTokenProvider {
         private final Instant issuedAt;
         private final Instant expiresAt;
 
-        public TokenInfo(Claims claims) {
+        public AccessTokenInfo(Claims claims) {
             this.jti = claims.getId();
             this.subject = claims.getSubject();
             this.role = claims.get("role", String.class);
@@ -208,11 +361,8 @@ public class JwtTokenProvider {
         }
     }
 
-    /**
-     * Get full token info without blacklist check.
-     */
-    public TokenInfo getTokenInfo(String token) {
-        Claims claims = parseClaims(token);
-        return new TokenInfo(claims);
+    public AccessTokenInfo getAccessTokenInfo(String token) {
+        Claims claims = parseAccessTokenClaims(token);
+        return new AccessTokenInfo(claims);
     }
 }

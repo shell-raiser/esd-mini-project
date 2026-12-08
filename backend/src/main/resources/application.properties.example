@@ -48,3 +48,5 @@ app.jwt.secret=${JWT_SECRET:}
 app.jwt.issuer=bill-history
 # Access token validity in minutes
 app.jwt.access-token-validity-minutes=60
+# Refresh token validity in days
+app.jwt.refresh-token-validity-days=7

@@ -9,10 +9,10 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import lombok.Getter;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -51,7 +51,7 @@ public class AppUser {
 
     /** RBAC role assigned by the email whitelist. */
     @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.VARCHAR) // the DDL uses VARCHAR + CHECK, not native MySQL ENUM
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "role", nullable = false, length = 20)
     private Role role;
 
@@ -76,7 +76,6 @@ public class AppUser {
 
     @PreUpdate
     void onUpdate() {
-        // created_at must never change after insert
         if (createdAt == null) {
             createdAt = LocalDateTime.now();
         }

@@ -15,9 +15,9 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 /**
- * After a successful Google login, generates a JWT and redirects to the React app
- * with the token in the URL fragment (not query param, so it's not sent to server logs).
- * The SPA extracts the token from window.location.hash and stores it.
+ * After a successful Google login, generates an access token + refresh token 
+ * and redirects to the React app with both tokens in the URL fragment.
+ * The SPA extracts the tokens from window.location.hash and stores them.
  */
 @Component
 public class OAuthLoginSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
@@ -69,11 +69,19 @@ public class OAuthLoginSuccessHandler extends SimpleUrlAuthenticationSuccessHand
             studentId = student.getStudentId();
         }
 
-        // Generate JWT
-        String token = jwtTokenProvider.generateToken(user, studentId);
+        // Get client info for refresh token
+        String userAgent = request.getHeader("User-Agent");
+        String ipAddress = request.getRemoteAddr();
 
-        // Redirect to frontend with token in fragment
-        String targetUrl = frontendUrl + "/#token=" + URLEncoder.encode(token, StandardCharsets.UTF_8)
+        // Generate access token
+        String accessToken = jwtTokenProvider.generateAccessToken(user, studentId);
+
+        // Generate refresh token (stored in DB, returns plaintext for client)
+        String refreshToken = jwtTokenProvider.generateRefreshToken(user, userAgent, ipAddress);
+
+        // Redirect to frontend with both tokens in fragment
+        String targetUrl = frontendUrl + "/#access_token=" + URLEncoder.encode(accessToken, StandardCharsets.UTF_8)
+                + "&refresh_token=" + URLEncoder.encode(refreshToken, StandardCharsets.UTF_8)
                 + "&role=" + URLEncoder.encode(user.getRole().name(), StandardCharsets.UTF_8)
                 + (studentId != null ? "&studentId=" + URLEncoder.encode(studentId, StandardCharsets.UTF_8) : "")
                 + "&login=success";
