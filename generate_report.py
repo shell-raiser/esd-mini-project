@@ -5,6 +5,7 @@ Uses python-docx and mermaid.ink API for diagrams.
 """
 import os
 import sys
+import io
 import requests
 import base64
 from docx import Document
@@ -167,13 +168,13 @@ sequenceDiagram
 """
 
 # ── Helper functions ───────────────────────────────────────────
-def mermaid_to_png(mmd: str) -> bytes:
+def mermaid_to_png(mmd: str) -> io.BytesIO:
     """Render mermaid via mermaid.ink API (HTTPS, no browser needed)."""
     encoded = base64.urlsafe_b64encode(mmd.encode()).decode().rstrip("=")
     url = f"https://mermaid.ink/img/{encoded}"
     resp = requests.get(url, timeout=30)
     resp.raise_for_status()
-    return resp.content
+    return io.BytesIO(resp.content)
 
 def add_heading(doc: Document, text: str, level: int = 1):
     h = doc.add_heading(text, level=level)
