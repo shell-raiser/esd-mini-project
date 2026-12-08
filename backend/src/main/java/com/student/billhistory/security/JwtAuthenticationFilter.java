@@ -100,7 +100,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return path.startsWith("/oauth2/") 
             || path.startsWith("/login/") 
             || "/error".equals(path)
-            || "/api/auth/me".equals(path)  // allow unauthenticated check
-            || "/api/auth/logout".equals(path); // logout will be handled by controller
+            || "/api/auth/logout".equals(path); // logout blacklists the token itself
     }
 }

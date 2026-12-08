@@ -17,13 +17,4 @@ public class RefreshTokenResponse {
     private String refreshToken;
     private String role;
     private String studentId;
-
-    public RefreshTokenResponse(boolean success, String message, String accessToken, String refreshToken, String role, String studentId) {
-        this.success = success;
-        this.message = message;
-        this.accessToken = accessToken;
-        this.refreshToken = refreshToken;
-        this.role = role;
-        this.studentId = studentId;
-    }
 }

@@ -144,6 +144,14 @@ public class JwtTokenProvider {
         return claims;
     }
 
+    /**
+     * Alias used by {@link JwtAuthenticationFilter}: validates signature,
+     * expiry, token type and the revocation blacklist in one call.
+     */
+    public Claims validateTokenAndCheckBlacklist(String token) {
+        return validateAccessToken(token);
+    }
+
     // ==================== Refresh Token Methods ====================
 
     /**

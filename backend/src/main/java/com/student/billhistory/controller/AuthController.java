@@ -124,10 +124,10 @@ public class AuthController {
      */
     @PostMapping("/refresh")
     public ResponseEntity<RefreshTokenResponse> refresh(@RequestBody RefreshTokenRequest request,
-                                                         HttpServletRequest request) {
+                                                         HttpServletRequest httpRequest) {
         String refreshToken = request.getRefreshToken();
-        String userAgent = request.getUserAgent();
-        String ipAddress = request.getRemoteAddr();
+        String userAgent = httpRequest.getHeader("User-Agent");
+        String ipAddress = httpRequest.getRemoteAddr();
 
         if (refreshToken == null || refreshToken.isBlank()) {
             return ResponseEntity.badRequest()

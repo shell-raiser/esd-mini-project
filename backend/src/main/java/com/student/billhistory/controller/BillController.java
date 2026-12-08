@@ -93,9 +93,24 @@ public class BillController {
 
     private AppUser currentUser() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication instanceof OAuth2AuthenticationToken oauth) {
-            return appUserService.getUser(oauth.getName());
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
+
+        // JWT auth (JwtAuthenticationFilter) puts the AppUser entity in the principal
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof AppUser user) {
+            return user;
+        }
+
+        // OAuth2 session auth (if re-enabled) puts the email in the token name
+        if (authentication instanceof OAuth2AuthenticationToken oauth) {
+            AppUser user = appUserService.getUser(oauth.getName());
+            if (user != null) {
+                return user;
+            }
+        }
+
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
     }
 
