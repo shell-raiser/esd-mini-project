@@ -2,8 +2,12 @@ import { useEffect, useState } from 'react'
 import axios from 'axios'
 
 const ERROR_MESSAGES = {
-  not_authorized: 'This Google account is not authorized to use the application. Please use one of the demo accounts below.',
-  login_failed: 'Google sign-in was cancelled or failed. Please try again.',
+  not_authorized: 'This Google account is not authorized to use the application. Please use one of the two demo accounts listed below.',
+  email_not_allowed: 'This Google account is not in the allow-list. Ask the administrator to add your email to app.security.user-emails / admin-emails.',
+  missing_email: 'Google did not return an email address. Check the "email" scope on the OAuth consent screen and try again.',
+  user_not_found_after_oauth: 'Google login succeeded, but no matching app_users record was found. Check the login email against the app_users table and the allow-list.',
+  token_issue_failed: 'Google login succeeded but the backend could not issue a JWT. Check the backend console for the stack trace.',
+  login_failed: 'Google sign-in failed. The details below show the exact reason; see the backend console for more.',
 }
 
 const GoogleIcon = () => (
@@ -29,12 +33,19 @@ function Login({ apiBase, onLogin }) {
   // OAuth endpoints live at the server root, not under /api
   const googleLoginUrl = apiBase.replace(/\/api$/, '') + '/oauth2/authorization/google'
 
-  // Check for error from OAuth redirect (query param for non-happy path)
+  // Check for errors from either redirect style: ?error=... (backend) or #error=... (legacy)
   useEffect(() => {
-    const errorCode = new URLSearchParams(window.location.search).get('error')
+    const fromQuery = new URLSearchParams(window.location.search)
+    const fromHash = new URLSearchParams(window.location.hash.substring(1))
+    const errorCode = fromQuery.get('error') || fromHash.get('error')
     if (errorCode) {
-      setError(ERROR_MESSAGES[errorCode] || 'Sign-in failed. Please try again.')
-      window.history.replaceState({}, document.title, window.location.pathname)
+      const reason = fromQuery.get('reason') || fromHash.get('reason') || ''
+      setError({
+        message: ERROR_MESSAGES[errorCode] || 'Sign-in failed. Please try again.',
+        code: errorCode,
+        reason,
+      })
+      // Keep the URL intact so the exact error can be reported/debugged.
     }
   }, [])
 
@@ -58,11 +69,15 @@ function Login({ apiBase, onLogin }) {
             onLogin(response.data.user, { accessToken, refreshToken })
             window.history.replaceState({}, document.title, window.location.pathname)
           } else {
-            setError(response.data.message || 'Login failed')
+            setError({ code: 'token_validation_failed', message: response.data.message || 'Login failed' })
           }
         })
         .catch((err) => {
-          setError(err.response?.data?.message || 'Failed to validate token')
+          setError({
+            code: 'token_validation_failed',
+            message: err.response?.data?.message || 'Failed to validate token',
+            reason: `HTTP ${err.response?.status || 'network error'}`,
+          })
         })
         .finally(() => setLoading(false))
     }
@@ -81,7 +96,12 @@ function Login({ apiBase, onLogin }) {
 
         {error && (
           <div className="error-message">
-            {error}
+            <strong>{error.code || 'login_failed'}:</strong> {error.message}
+            {error.reason && (
+              <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', wordBreak: 'break-word' }}>
+                <code>reason: {error.reason}</code>
+              </div>
+            )}
           </div>
         )}
 
