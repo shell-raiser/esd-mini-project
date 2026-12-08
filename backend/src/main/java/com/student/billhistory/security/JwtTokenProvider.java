@@ -2,6 +2,7 @@ package com.student.billhistory.security;
 
 import com.student.billhistory.entity.AppUser;
 import com.student.billhistory.entity.RefreshToken;
+import com.student.billhistory.repository.AppUserRepository;
 import com.student.billhistory.repository.JwtBlacklistRepository;
 import com.student.billhistory.repository.RefreshTokenRepository;
 import io.jsonwebtoken.Claims;
@@ -52,6 +53,7 @@ public class JwtTokenProvider {
 
     private final JwtBlacklistRepository blacklistRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final AppUserRepository appUserRepository;
     private final String issuer;
     private final long accessTokenValidityMinutes;
     private final long refreshTokenValidityDays;
@@ -59,12 +61,14 @@ public class JwtTokenProvider {
 
     public JwtTokenProvider(JwtBlacklistRepository blacklistRepository,
                             RefreshTokenRepository refreshTokenRepository,
+                            AppUserRepository appUserRepository,
                             @Value("${app.jwt.issuer:bill-history}") String issuer,
                             @Value("${app.jwt.secret:}") String secret,
                             @Value("${app.jwt.access-token-validity-minutes:60}") long accessTokenValidityMinutes,
                             @Value("${app.jwt.refresh-token-validity-days:7}") long refreshTokenValidityDays) {
         this.blacklistRepository = blacklistRepository;
         this.refreshTokenRepository = refreshTokenRepository;
+        this.appUserRepository = appUserRepository;
         this.issuer = issuer;
         this.accessTokenValidityMinutes = accessTokenValidityMinutes;
         this.refreshTokenValidityDays = refreshTokenValidityDays;
@@ -97,6 +101,7 @@ public class JwtTokenProvider {
                 .subject(user.getEmail())
                 .claim("role", user.getRole().name())
                 .claim("studentId", studentId)
+                .claim("epoch", user.getTokenEpoch())
                 .claim("type", "access")
                 .id(jti)
                 .issuedAt(Date.from(now))
@@ -135,10 +140,20 @@ public class JwtTokenProvider {
             throw new JwtException("Access token expired");
         }
 
-        // Check blacklist
+        // Check per-token blacklist (admin "ban this token", logout)
         String jti = claims.getId();
         if (jti != null && blacklistRepository.existsByJti(jti)) {
             throw new JwtException("Access token has been revoked");
+        }
+
+        // Check the user's session epoch (admin "revoke all sessions")
+        Integer tokenEpoch = claims.get("epoch", Integer.class);
+        AppUser user = appUserRepository.findById(claims.getSubject()).orElse(null);
+        if (user == null) {
+            throw new JwtException("User no longer exists");
+        }
+        if (tokenEpoch == null || !tokenEpoch.equals(user.getTokenEpoch())) {
+            throw new JwtException("All sessions for this user have been revoked");
         }
 
         return claims;
@@ -274,8 +289,10 @@ public class JwtTokenProvider {
 
     /**
      * Blacklist an access token by its JTI.
+     *
+     * @return true when the token was parsed and added to the blacklist
      */
-    public void blacklistAccessToken(String token, String reason) {
+    public boolean blacklistAccessToken(String token, String reason) {
         try {
             Claims claims = parseAccessTokenClaims(token);
             String jti = claims.getId();
@@ -290,27 +307,23 @@ public class JwtTokenProvider {
                 entry.setReason(reason);
                 blacklistRepository.save(entry);
                 log.info("Blacklisted access token JTI: {} for user: {} (reason: {})", jti, subject, reason);
+                return true;
             }
         } catch (JwtException e) {
             log.warn("Failed to blacklist access token: {}", e.getMessage());
         }
+        return false;
     }
 
     /**
-     * Blacklist all access tokens for a user (admin revoke all sessions).
-     */
-    public void blacklistAllAccessTokens(String subject) {
-        blacklistRepository.deleteBySubject(subject);
-        log.info("Blacklisted all access tokens for user: {}", subject);
-    }
-
-    /**
-     * Fully revoke a user's session: blacklist access tokens + revoke refresh tokens.
+     * Bump the user's session epoch so every access token issued with the old
+     * epoch fails validation immediately, and revoke all refresh tokens.
+     * Used by the admin console's "Revoke sessions" action.
      */
     public void revokeAllUserSessions(String subject) {
-        blacklistAllAccessTokens(subject);
+        int updated = appUserRepository.incrementTokenEpoch(subject.toLowerCase());
         revokeAllRefreshTokens(subject);
-        log.info("Fully revoked all sessions for user: {}", subject);
+        log.info("Revoked ALL sessions for user {} (rows updated: {})", subject, updated);
     }
 
     // ==================== Utility Methods ====================

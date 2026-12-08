@@ -203,7 +203,6 @@ public class DataService {
     private StudentDTO toStudentDto(Student student) {
         StudentDTO dto = new StudentDTO();
         dto.setId(student.getStudentId());
-        dto.setUsername(student.getUsername());
         dto.setName(student.getFirstName() + " " + student.getLastName());
         dto.setEmail(student.getEmail());
         dto.setCourse(student.getDomain());

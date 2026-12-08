@@ -55,6 +55,13 @@ public class AppUser {
     @Column(name = "role", nullable = false, length = 20)
     private Role role;
 
+    /**
+     * Session epoch - incremented by the admin console to ban all access tokens
+     * issued before the increment. Every JWT carries this value in its "epoch" claim.
+     */
+    @Column(name = "token_epoch", nullable = false)
+    private Integer tokenEpoch;
+
     /** Google profile picture URL. */
     @Column(name = "picture_url", length = 500)
     private String pictureUrl;

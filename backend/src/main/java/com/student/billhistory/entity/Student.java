@@ -18,9 +18,9 @@ import java.math.BigDecimal;
  * Placement) are out of scope for the "Student View Bill History" feature, so no FK
  * constraints are created yet.</p>
  *
- * <p>{@code username} and {@code password} are application-specific columns required by
- * the login flow; they are not part of the class diagram and are added by
- * {@code database/alter_bill_history.sql}.</p>
+ * <p>No local credentials are stored: login is Google OAuth and users live in
+ * {@code app_users}. The legacy username/password columns were removed by
+ * {@code database/alter_remove_legacy_login.sql}.</p>
  *
  * @see com.student.billhistory.repository.StudentRepository
  */
@@ -79,12 +79,4 @@ public class Student {
     /** Class diagram FK: placement_id - reserved for the Placement module (out of scope). */
     @Column(name = "placement_id", length = 20)
     private String placementId;
-
-    /** Application-specific: login id (added by alter script, not in the class diagram). */
-    @Column(name = "username", nullable = false, unique = true, length = 50)
-    private String username;
-
-    /** Application-specific: login secret, plain text for this mini project. */
-    @Column(name = "password", nullable = false, length = 100)
-    private String password;
 }

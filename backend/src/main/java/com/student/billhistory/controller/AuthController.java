@@ -31,7 +31,6 @@ import java.util.Map;
  *   <li>{@code POST /api/auth/refresh} - Refresh access token using refresh token (with rotation)</li>
  *   <li>{@code GET  /api/auth/me}     - Current user info from JWT (validated by filter)</li>
  *   <li>{@code POST /api/auth/logout} - Blacklist current access token + revoke refresh token</li>
- *   <li>{@code POST /api/auth/admin/revoke/{email}} - Admin: revoke all tokens for a user</li>
  * </ul>
  */
 @RestController
@@ -239,20 +238,5 @@ public class AuthController {
 
         SecurityContextHolder.clearContext();
         return Map.of("success", true, "message", "Logged out");
-    }
-
-    /**
-     * Admin endpoint: revoke all tokens for a specific user.
-     */
-    @PostMapping("/admin/revoke/{email}")
-    public Map<String, Object> revokeUserTokens(@org.springframework.web.bind.annotation.PathVariable String email) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"))) {
-            return Map.of("success", false, "message", "Admin access required");
-        }
-        
-        jwtTokenProvider.revokeAllUserSessions(email.toLowerCase());
-        return Map.of("success", true, "message", "All sessions revoked for " + email);
     }
 }
