@@ -192,11 +192,16 @@ public class JwtTokenProvider {
         return rawToken;
     }
 
+    /** Result of a refresh-token rotation: the stored entity plus the NEW plaintext token. */
+    public record RotatedRefreshToken(RefreshToken entity, String rawToken) {
+    }
+
     /**
-     * Validate a refresh token and return the stored entity if valid.
-     * Implements token rotation: marks the old token as revoked and returns it.
+     * Validate a refresh token and rotate it: the old token is revoked and a new
+     * one is stored. The plaintext new token is returned so the API can hand it
+     * to the client (only time it is available).
      */
-    public RefreshToken validateAndRotateRefreshToken(String rawToken, String userAgent, String ipAddress) {
+    public RotatedRefreshToken validateAndRotateRefreshToken(String rawToken, String userAgent, String ipAddress) {
         String tokenHash = hashToken(rawToken);
         
         // Find by hash (we need to check all non-revoked tokens for this hash)
@@ -242,8 +247,8 @@ public class JwtTokenProvider {
         log.info("Rotated refresh token for user: {} (old: {}, new: {})", 
                 storedToken.getSubject(), storedToken.getTokenId(), newTokenId);
 
-        // Return the NEW raw token to the client
-        return newToken;
+        // Return the NEW raw token to the client (only available at rotation time)
+        return new RotatedRefreshToken(newToken, newRawToken);
     }
 
     /**

@@ -134,46 +134,30 @@ public class AuthController {
         }
 
         try {
-            // Validate and rotate refresh token
-            var newRefreshTokenEntity = jwtTokenProvider.validateAndRotateRefreshToken(
+            // Validate and rotate: the old token is revoked, a new one is stored,
+            // and its plaintext value is returned so the client can keep refreshing.
+            var rotated = jwtTokenProvider.validateAndRotateRefreshToken(
                     refreshToken, userAgent, ipAddress);
-            
-            // Get user info for new access token
-            String email = newRefreshTokenEntity.getSubject();
+
+            String email = rotated.entity().getSubject();
             AppUser user = appUserService.getUser(email);
             if (user == null) {
                 return ResponseEntity.status(401)
                         .body(new RefreshTokenResponse(false, "User not found", null, null, null, null));
             }
 
-            // Get linked student ID
             String studentId = null;
             var student = dataService.getStudentByEmail(email);
             if (student != null) {
                 studentId = student.getStudentId();
             }
 
-            // Generate new access token
             String newAccessToken = jwtTokenProvider.generateAccessToken(user, studentId);
-            
-            // Get the new raw refresh token (we need to return it to the client)
-            // Since we already rotated, we need to get the raw token from the new entity
-            // The entity doesn't store raw token, so we'll return the new access token
-            // and the client keeps using the same refresh token until next rotation
-            // Actually, we rotated it, so we need to return the NEW raw token
-            // But we only have the entity... 
-            // For simplicity, we'll return a flag and let client re-login, or
-            // we can modify the provider to return the raw token
-            
-            // The new raw token was returned by generateRefreshToken but we lost it
-            // We'll need to handle this differently - return a special response
-            
-            // For now, return the new access token and indicate refresh happened
             return ResponseEntity.ok(new RefreshTokenResponse(
                     true,
                     "Token refreshed successfully",
-                    jwtTokenProvider.generateAccessToken(user, studentId),
-                    null, // We don't return raw refresh token in rotation - client uses same until next call
+                    newAccessToken,
+                    rotated.rawToken(),
                     user.getRole().name(),
                     studentId
             ));

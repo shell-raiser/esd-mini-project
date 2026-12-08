@@ -70,7 +70,7 @@ public class SecurityConfig {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/", "/error", "/api/auth/login", "/api/auth/me", "/api/auth/logout").permitAll()
+                        .requestMatchers("/", "/error", "/api/auth/login", "/api/auth/refresh", "/api/auth/me", "/api/auth/logout").permitAll()
                         .requestMatchers("/api/admin/**", "/api/auth/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2Login(oauth -> oauth
