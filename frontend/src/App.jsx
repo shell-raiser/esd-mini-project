@@ -6,6 +6,7 @@ import BillHistory from './components/BillHistory'
 
 const API_BASE = 'http://localhost:8080/api'
 const TOKEN_KEY = 'bill_history_jwt'
+const REFRESH_KEY = 'bill_history_refresh_token'
 
 const LogoIcon = () => (
   <svg viewBox="0 0 32 32" width="32" height="32" fill="none" aria-hidden="true">
@@ -34,6 +35,7 @@ function App() {
       (error) => {
         if (error.response?.status === 401) {
           localStorage.removeItem(TOKEN_KEY)
+          localStorage.removeItem(REFRESH_KEY)
           window.location.reload()
         }
         return Promise.reject(error)
@@ -66,24 +68,30 @@ function App() {
 
   // Called by Login component after successful OAuth + token validation
   const handleLogin = (userData) => {
-    // Token is already in URL fragment - extract and store it
+    // Tokens arrive in the URL fragment from the OAuth success handler
     const hash = window.location.hash.substring(1)
     const params = new URLSearchParams(hash)
-    const token = params.get('token')
-    if (token) {
-      localStorage.setItem(TOKEN_KEY, token)
+    const accessToken = params.get('access_token')
+    const refreshToken = params.get('refresh_token')
+    if (accessToken) {
+      localStorage.setItem(TOKEN_KEY, accessToken)
+    }
+    if (refreshToken) {
+      localStorage.setItem(REFRESH_KEY, refreshToken)
     }
     setUser(userData)
   }
 
   const handleLogout = async () => {
     const token = localStorage.getItem(TOKEN_KEY)
+    const refreshToken = localStorage.getItem(REFRESH_KEY)
     try {
       if (token) {
-        await api().post('/auth/logout')
+        await api().post('/auth/logout', refreshToken ? { refreshToken } : {})
       }
     } finally {
       localStorage.removeItem(TOKEN_KEY)
+      localStorage.removeItem(REFRESH_KEY)
       setUser(null)
     }
   }

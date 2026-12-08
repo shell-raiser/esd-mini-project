@@ -38,19 +38,20 @@ function Login({ apiBase, onLogin }) {
     }
   }, [])
 
-  // Check for token in URL fragment (happy path: OAuth success handler puts it in #token=...)
+  // Check for tokens in URL fragment (OAuth success handler puts them in #access_token=...&refresh_token=...)
   useEffect(() => {
     const hash = window.location.hash.substring(1) // remove #
     const params = new URLSearchParams(hash)
-    const token = params.get('token')
+    const accessToken = params.get('access_token')
+    const refreshToken = params.get('refresh_token')
     const loginSuccess = params.get('login') === 'success'
 
-    if (token && loginSuccess) {
+    if (accessToken && loginSuccess) {
       setLoading(true)
       setError('')
-      
-      // Send token to backend for validation and get user info
-      axios.post(`${apiBase}/auth/login`, { token }, { withCredentials: false })
+
+      // Send both tokens to backend for validation and get user info
+      axios.post(`${apiBase}/auth/login`, { accessToken, refreshToken }, { withCredentials: false })
         .then((response) => {
           if (response.data.success && response.data.user) {
             // Clear hash and notify parent
