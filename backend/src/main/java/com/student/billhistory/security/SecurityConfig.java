@@ -44,17 +44,20 @@ public class SecurityConfig {
     private final OAuthLoginSuccessHandler successHandler;
     private final OAuthLoginFailureHandler failureHandler;
     private final CustomOAuth2UserService customOAuth2UserService;
+    private final CustomOidcUserService customOidcUserService;
     private final String frontendUrl;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                           OAuthLoginSuccessHandler successHandler,
                           OAuthLoginFailureHandler failureHandler,
                           CustomOAuth2UserService customOAuth2UserService,
+                          CustomOidcUserService customOidcUserService,
                           @Value("${app.oauth.frontend-url:http://localhost:5173}") String frontendUrl) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.successHandler = successHandler;
         this.failureHandler = failureHandler;
         this.customOAuth2UserService = customOAuth2UserService;
+        this.customOidcUserService = customOidcUserService;
         this.frontendUrl = frontendUrl;
     }
 
@@ -72,7 +75,9 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 .oauth2Login(oauth -> oauth
                         .authorizationEndpoint(endpoint -> endpoint.baseUri("/oauth2/authorization"))
-                        .userInfoEndpoint(userInfo -> userInfo.userService(customOAuth2UserService))
+                        .userInfoEndpoint(userInfo -> userInfo
+                                .userService(customOAuth2UserService)
+                                .oidcUserService(customOidcUserService))
                         .successHandler(successHandler)
                         .failureHandler(failureHandler))
                 .exceptionHandling(ex -> ex

@@ -53,8 +53,11 @@ public class OAuthLoginSuccessHandler extends SimpleUrlAuthenticationSuccessHand
             return;
         }
 
-        String email = oauth.getName();
-        log.info("Google OAuth login succeeded for principal: {}", email);
+        // Prefer the explicit email attribute: OIDC principals otherwise name themselves
+        // with Google's numeric "sub" ID (e.g. 117874948470908939473).
+        Object emailAttr = oauth.getPrincipal().getAttribute("email");
+        String email = emailAttr != null ? emailAttr.toString() : oauth.getName();
+        log.info("Google OAuth login succeeded for principal: {} (token name: {})", email, oauth.getName());
 
         AppUser user = appUserService.getUser(email);
         if (user == null) {
