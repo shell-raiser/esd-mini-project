@@ -25,3 +25,4 @@ backend/target/*
 *.sw?
 backend/src/main/resources/application.properties
 backend/target/classes/application.properties
+client_secret.json
