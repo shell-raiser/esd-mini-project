@@ -88,6 +88,7 @@ Only the classes required by *Student View Bill History* are implemented:
 | `email` | `VARCHAR(100)` | PK - Google account email, e.g. `shaileshunivpg@gmail.com` |
 | `full_name` | `VARCHAR(100)` | Name from the Google profile |
 | `role` | `VARCHAR(20)` | `CHECK (role IN ('ADMIN','USER'))` - RBAC role from the email whitelist |
+| `token_epoch` | `INT` | `DEFAULT 0` - admin increments it to ban every access token issued so far |
 | `picture_url` | `VARCHAR(500)` | Google profile picture |
 | `last_login_at` | `DATETIME` | Last successful Google login |
 | `created_at` | `DATETIME` | Row creation time (`DEFAULT CURRENT_TIMESTAMP`) |
@@ -117,8 +118,6 @@ erDiagram
         varchar roll_number UK
         varchar first_name
         varchar last_name
-        varchar username UK
-        varchar password
         varchar email UK
         varchar photograph_path
         decimal cgpa
@@ -155,6 +154,7 @@ erDiagram
         varchar email PK
         varchar full_name
         varchar role "ADMIN | USER"
+        int token_epoch
         varchar picture_url
         datetime last_login_at
         datetime created_at
@@ -176,13 +176,20 @@ status = paid = 0 -> DUE | due <= 0 -> PAID | otherwise -> PARTIALLY_PAID
 
 Storing them would duplicate state and risk inconsistency — the class diagram (correctly) does not model them either.
 
-### 3.2 Application-driven evolution lives in the alter script
-The class diagram has no credentials or receipt metadata, but the app has a login and a PDF receipt. These additions are **not** silently merged into the class-diagram schema — they are documented and applied by `alter_bill_history.sql`:
+### 3.2 Application-driven evolution lives in the alter scripts
+The class diagram has no receipt metadata or OAuth/session data; those additions are documented in dedicated alter scripts rather than merged into the class-diagram schema:
 
-| Addition | Table | Reason |
-|---|---|---|
-| `username`, `password` (+ unique) | `students` | `/api/auth/login` flow |
-| `payment_mode`, `transaction_id`, `receipt_number` (+ unique) | `student_payment` | PDF receipt content, installment display |
+| Addition | Table | Script | Reason |
+|---|---|---|---|
+| `payment_mode`, `transaction_id`, `receipt_number` (+ unique) | `student_payment` | `alter_bill_history.sql` | PDF receipt content, installment display |
+| `email`, `full_name`, `role`, `token_epoch`, … | `app_users` | `alter_oauth_rbac.sql`, `alter_token_epoch.sql` | Google OAuth login, RBAC, token banning |
+| *(removed)* `username`, `password` | `students` | `alter_remove_legacy_login.sql` | Auth is Google OAuth only — no credentials stored locally |
+
+### 3.5 Token banning (admin console)
+- Each access JWT carries an `epoch` claim copied from `app_users.token_epoch` at issue time.
+- **Revoke all sessions** for a user increments that epoch; every previously issued JWT now fails validation (stateless revocation) and all refresh tokens are revoked.
+- **Ban a specific token** adds its `jti` to `jwt_blacklist`, so only that token is rejected.
+- Both actions are ADMIN-only (`/api/admin/**` requires `ROLE_ADMIN`) and exposed in the admin dashboard.
 
 ### 3.3 Delete semantics
 - `student_bills` (pure assignment rows): `ON DELETE CASCADE`.
@@ -197,11 +204,11 @@ Natural keys (`STU001`, `BILL001`, `PAY001`) match the seeded demo data and the 
 
 | Table | Entity (`com.student.billhistory.entity`) | Repository (`com.student.billhistory.repository`) |
 |---|---|---|
-| `students` | `Student` | `StudentRepository` — `findByUsername()` |
+| `students` | `Student` | `StudentRepository` — `findByEmail()` |
 | `bills` | `Bill` | `BillRepository` |
 | `student_bills` | `StudentBill` | `StudentBillRepository` — `findAllForStudent()` (JOIN FETCH), `findFirstByBill_IdOrderByIdAsc()` |
 | `student_payment` | `StudentPayment` | `StudentPaymentRepository` — `findAllForBill()`, `findAllForStudentAndBill()` |
-| `app_users` | `AppUser` | `AppUserRepository` (id = email) |
+| `app_users` | `AppUser` | `AppUserRepository` (id = email, `incrementTokenEpoch()`), `JwtTokenProvider` (epoch claim + blacklist) |
 
 Old in-memory model classes were replaced: `model.*` → **`entity.*`** (JPA) + **`dto.*`** (`StudentDTO`, `BillDTO`, `PaymentDTO`, `AuthRequest`, `AuthResponse`). DTOs keep the exact JSON contract the React frontend expects — derived fields (`totalAmount`, `paidAmount`, `dueAmount`, `status`, `dueDate`) are filled by `DataService`.
 
@@ -216,22 +223,23 @@ All scripts live in `database/`:
 | Order | Script | Purpose |
 |---|---|---|
 | 1 | `create_bill_history.sql` | Creates `studentDB` + the 4 tables **per the class diagram** (keys, FKs, CHECKs, indexes) |
-| 2 | `alter_bill_history.sql` | Additive, app-driven evolution (login + receipt columns, extra indexes, planned FKs) |
-| 3 | `insert_bill_history.sql` | Seed data (1 student, 4 bills, 4 issued-bill links, 5 payments) |
-| 4 | `alter_oauth_rbac.sql` | Create `app_users` (Google OAuth accounts + RBAC role) |
-| 5 | `insert_oauth_rbac.sql` | Seed the ADMIN and USER Google accounts; link the USER email to `STU001` |
+| 2 | `alter_bill_history.sql` | Receipt metadata columns, extra indexes, planned FKs |
+| 3 | `alter_remove_legacy_login.sql` | Drop legacy `username`/`password` from `students` (idempotent) |
+| 4 | `insert_bill_history.sql` | Seed data (student **Shailesh K S** / `STU001`, 4 bills, 4 links, 5 payments) |
+| 5 | `alter_oauth_rbac.sql` | Create `app_users` (Google OAuth accounts + RBAC role) |
+| 6 | `insert_oauth_rbac.sql` | Seed the ADMIN and USER Google accounts; link the USER email to `STU001` |
+| 7 | `alter_jwt_blacklist.sql`, `alter_refresh_token.sql` | Token blacklist and refresh-token tables |
+| 8 | `alter_token_epoch.sql` | Add `app_users.token_epoch` for admin token revocation (idempotent) |
+
+A single `database/init_database.sql` sources all of them in order, or run them individually:
 
 ```bash
-mysql -u root -p < database/create_bill_history.sql
-mysql -u root -p < database/alter_bill_history.sql
-mysql -u root -p < database/insert_bill_history.sql
-mysql -u root -p < database/alter_oauth_rbac.sql    # new: OAuth/RBAC
-mysql -u root -p < database/insert_oauth_rbac.sql   # new: two demo accounts
+mysql -u root -p < database/init_database.sql
 ```
 
 ### 5.1 Google OAuth / RBAC design notes
 
-- Login is via **Google OAuth 2.0** (`/oauth2/authorization/google`); Spring Security keeps a server-side session, and the SPA calls `/api/auth/me` with its cookie.
+- Login is via **Google OAuth 2.0** (`/oauth2/authorization/google`) with stateless JWTs. The success handler returns an access token + refresh token in the SPA URL fragment; the SPA stores them and sends `Authorization: Bearer <token>` on API calls. Both OIDC and plain OAuth2 user services enforce the same allow-list and use the Google email as the principal name.
 - `app.security.admin-emails` / `app.security.user-emails` in `application.properties` are the role allow-lists:
   - `shaileshuniv@gmail.com` → `ADMIN` (can view all students' bills via `/api/admin/**`)
   - `shaileshunivpg@gmail.com` → `USER` (can only view bills of the student record with the same email)
@@ -248,6 +256,7 @@ After seeding, the demo data matches the README exactly:
 | `BILL004` Library Fine | 500 | 500 | 0 | `PAID` |
 
 **Login:** Google OAuth only — `shaileshuniv@gmail.com` (ADMIN) and
-`shaileshunivpg@gmail.com` (USER). The `students.username` / `students.password`
-columns are legacy schema from the original app; they are kept only because the
-columns are `NOT NULL` in the seeded sample and are no longer used for login.
+`shaileshunivpg@gmail.com` (USER). No local credentials exist: the legacy
+`students.username` / `students.password` columns were dropped by
+`alter_remove_legacy_login.sql`. The seeded student is **Shailesh K S** (`STU001`),
+owned by the USER account via `students.email`.

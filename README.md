@@ -52,13 +52,18 @@ bill-history-project/
 │   │       ├── DataService.java
 │   │       └── ReceiptService.java
 │   └── pom.xml
-├── database/                # DB design doc + SQL scripts (run in this order)
-│   ├── DATABASE_DESIGN.md
+├── database/                # DB design doc + versioned SQL scripts
+│   ├── DATABASE_DESIGN.md / Database_Design.pdf
+│   ├── init_database.sql   # runs all migrations + seeds in order
 │   ├── create_bill_history.sql
 │   ├── alter_bill_history.sql
+│   ├── alter_remove_legacy_login.sql   # drop username/password
 │   ├── insert_bill_history.sql
 │   ├── alter_oauth_rbac.sql
-│   └── insert_oauth_rbac.sql
+│   ├── insert_oauth_rbac.sql
+│   ├── alter_jwt_blacklist.sql
+│   ├── alter_refresh_token.sql
+│   └── alter_token_epoch.sql
 └── frontend/                # React + Vite application
     ├── src/
     │   ├── components/
@@ -77,12 +82,13 @@ bill-history-project/
 The MySQL schema is owned by versioned SQL scripts (never auto-generated):
 
 ```bash
-mysql -u root -p < database/create_bill_history.sql   # tables per class diagram
-mysql -u root -p < database/alter_bill_history.sql    # app-driven additions (login, receipts)
-mysql -u root -p < database/insert_bill_history.sql   # seed demo data
-mysql -u root -p < database/alter_oauth_rbac.sql      # app_users table (RBAC)
-mysql -u root -p < database/insert_oauth_rbac.sql     # ADMIN + USER Google accounts
+mysql -u root -p < database/init_database.sql   # all migrations + seeds, in order
 ```
+
+This creates the class-diagram tables, adds receipt metadata, **drops the legacy
+username/password columns**, seeds student **Shailesh K S** and the bills, creates
+`app_users` (with `token_epoch`), JWT blacklist/refresh-token tables, and the two
+Google accounts. Individual scripts are also kept for step-by-step migrations.
 
 Connection settings live in `backend/src/main/resources/application.properties`
 (database `studentDB`). Hibernate runs with `ddl-auto=validate`. See
@@ -138,7 +144,9 @@ or other billable gcloud resource is used. `gcloud services enable` is not neede
 
 ## Sample Data
 
-The system includes 4 sample bills:
+The seeded student is **Shailesh K S** (`STU001`), owned by the Normal User Google
+account via `students.email`. There are no local usernames/passwords — all login is
+Google OAuth. The system includes 4 sample bills:
 1. **BILL001** - Semester 3 Tuition Fee (₹50,000) - **DUE**
 2. **BILL002** - Hostel Fee (₹30,000) - **PARTIALLY_PAID** (2 installments: ₹10,000 + ₹8,000)
 3. **BILL003** - Semester 2 Exam Fee (₹5,000) - **PAID** (2 installments: ₹3,000 + ₹2,000)
@@ -185,8 +193,10 @@ cd frontend && npm run build
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/auth/me` | Current session: email, name, role, linked studentId (public so the SPA can probe) |
-| POST | `/api/auth/logout` | Destroy the session |
+| POST | `/api/auth/login` | Validate access/refresh tokens received from the OAuth redirect |
+| POST | `/api/auth/refresh` | Rotate a refresh token and get a new access token |
+| GET | `/api/auth/me` | Current JWT user: email, name, role, linked studentId |
+| POST | `/api/auth/logout` | Blacklist the current access token and revoke its refresh token |
 | GET | `/oauth2/authorization/google` | Start the Google OAuth login flow (server root, not `/api`) |
 | GET | `/api/bills/me` | Logged-in user's bills (ADMIN: optional `?studentId=`) |
 | GET | `/api/bills/me/due` / `/api/bills/me/paid` | Due / paid bills of the logged-in user |
@@ -195,8 +205,15 @@ cd frontend && npm run build
 | GET | `/api/bills/{billId}/receipt` | Download PDF receipt |
 | GET | `/api/admin/students` | **ADMIN only**: student picker data |
 | GET | `/api/admin/bills?studentId=` | **ADMIN only**: all bills, optionally filtered |
+| GET | `/api/admin/users` | **ADMIN only**: app users + roles + token epochs |
+| POST | `/api/admin/revoke/{email}` | **ADMIN only**: ban all tokens of a user (epoch bump + refresh revoke) |
+| POST | `/api/admin/tokens/blacklist` | **ADMIN only**: ban one specific JWT (`{"token":"..."}`) |
 
-All `/api/**` calls require a session except `/api/auth/me` and `/api/auth/logout`;
+The ADMIN dashboard shows a **Session management** panel with these actions.
+"Revoke all tokens" bumps `app_users.token_epoch`; "Ban token" adds a specific
+JWT's `jti` to `jwt_blacklist`. Both take effect on the next API call.
+
+All `/api/**` calls require a Bearer token except the auth endpoints;
 unauthenticated XHR gets a JSON 401 and a normal user hitting `/api/admin/**` gets a JSON 403.
 
 ## Where to change things (for the viva)
