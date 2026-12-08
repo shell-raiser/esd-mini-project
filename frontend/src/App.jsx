@@ -67,12 +67,10 @@ function App() {
   }, [api])
 
   // Called by Login component after successful OAuth + token validation
-  const handleLogin = (userData) => {
-    // Tokens arrive in the URL fragment from the OAuth success handler
-    const hash = window.location.hash.substring(1)
-    const params = new URLSearchParams(hash)
-    const accessToken = params.get('access_token')
-    const refreshToken = params.get('refresh_token')
+  const handleLogin = (userData, tokens = {}) => {
+    // Tokens are passed directly by Login before it clears the URL fragment
+    const accessToken = tokens.accessToken
+    const refreshToken = tokens.refreshToken
     if (accessToken) {
       localStorage.setItem(TOKEN_KEY, accessToken)
     }

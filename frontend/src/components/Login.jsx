@@ -54,9 +54,9 @@ function Login({ apiBase, onLogin }) {
       axios.post(`${apiBase}/auth/login`, { accessToken, refreshToken }, { withCredentials: false })
         .then((response) => {
           if (response.data.success && response.data.user) {
-            // Clear hash and notify parent
+            // Pass tokens BEFORE clearing the hash, then notify parent
+            onLogin(response.data.user, { accessToken, refreshToken })
             window.history.replaceState({}, document.title, window.location.pathname)
-            onLogin(response.data.user)
           } else {
             setError(response.data.message || 'Login failed')
           }
