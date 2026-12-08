@@ -17,14 +17,56 @@ function BillHistory({ user, apiBase }) {
   const [downloading, setDownloading] = useState(null)
   const [students, setStudents] = useState([])
   const [selectedStudentId, setSelectedStudentId] = useState('')
+  const [adminUsers, setAdminUsers] = useState([])
+  const [tokenToBan, setTokenToBan] = useState('')
+  const [sessionMessage, setSessionMessage] = useState('')
+  const [sessionBusy, setSessionBusy] = useState(false)
 
-  // Admin can inspect any student's bills; normal users are pinned to their own.
+  // Admin can inspect any student's bills and manage sessions; normal users are pinned to their own.
   useEffect(() => {
     if (!isAdmin) return
     axios.get(`${apiBase}/admin/students`, { headers: getAuthHeaders() })
       .then((response) => setStudents(response.data))
       .catch(() => { /* the bills view still works without the picker */ })
+    axios.get(`${apiBase}/admin/users`, { headers: getAuthHeaders() })
+      .then((response) => setAdminUsers(response.data))
+      .catch(() => setSessionMessage('Could not load the user list.'))
   }, [apiBase, isAdmin])
+
+  const revokeUser = async (email) => {
+    if (!window.confirm(`Ban ALL tokens currently issued to ${email}? They will need to sign in again.`)) return
+    setSessionBusy(true)
+    setSessionMessage('')
+    try {
+      const response = await axios.post(`${apiBase}/admin/revoke/${encodeURIComponent(email)}`, {}, { headers: getAuthHeaders() })
+      setSessionMessage(response.data.message)
+      const refreshed = await axios.get(`${apiBase}/admin/users`, { headers: getAuthHeaders() })
+      setAdminUsers(refreshed.data)
+    } catch (err) {
+      setSessionMessage(err.response?.data?.message || 'Failed to revoke sessions.')
+    } finally {
+      setSessionBusy(false)
+    }
+  }
+
+  const banToken = async () => {
+    if (!tokenToBan.trim()) {
+      setSessionMessage('Paste an access token first.')
+      return
+    }
+    setSessionBusy(true)
+    setSessionMessage('')
+    try {
+      const response = await axios.post(`${apiBase}/admin/tokens/blacklist`,
+        { token: tokenToBan.trim() }, { headers: getAuthHeaders() })
+      setSessionMessage(response.data.message)
+      setTokenToBan('')
+    } catch (err) {
+      setSessionMessage(err.response?.data?.message || 'Failed to ban token.')
+    } finally {
+      setSessionBusy(false)
+    }
+  }
 
   useEffect(() => {
     fetchBills()
@@ -123,6 +165,40 @@ function BillHistory({ user, apiBase }) {
               <option key={s.studentId} value={s.studentId}>{s.name} ({s.studentId})</option>
             ))}
           </select>
+        </div>
+      )}
+
+      {isAdmin && (
+        <div className="admin-panel">
+          <h3>Session management (token banning)</h3>
+          {sessionMessage && <p className="session-message">{sessionMessage}</p>}
+          <table className="session-table">
+            <thead>
+              <tr><th>User</th><th>Role</th><th>Token epoch</th><th>Last login</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              {adminUsers.map((u) => (
+                <tr key={u.email}>
+                  <td>{u.email}</td>
+                  <td>{u.role}</td>
+                  <td>{u.tokenEpoch}</td>
+                  <td>{u.lastLoginAt ? formatDateTime(u.lastLoginAt) : '-'}</td>
+                  <td>
+                    <button className="btn-revoke" disabled={sessionBusy} onClick={() => revokeUser(u.email)}>
+                      Revoke all tokens
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="ban-token">
+            <label htmlFor="token-input">Ban a specific access token: </label>
+            <input id="token-input" type="text" value={tokenToBan}
+                   onChange={(e) => setTokenToBan(e.target.value)}
+                   placeholder="Paste the JWT to ban" />
+            <button className="btn-revoke" disabled={sessionBusy} onClick={banToken}>Ban token</button>
+          </div>
         </div>
       )}
 
