@@ -4,6 +4,7 @@ import com.student.billhistory.entity.AppUser;
 import com.student.billhistory.service.DataService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -15,11 +16,13 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 /**
- * After a successful Google login, generates an access token + refresh token 
+ * After a successful Google login, generates an access token + refresh token
  * and redirects to the React app with both tokens in the URL fragment.
- * The SPA extracts the tokens from window.location.hash and stores them.
+ * Every failure path carries an explicit reason code so the SPA can display
+ * a useful message instead of a silent "login failed".
  */
 @Component
+@Slf4j
 public class OAuthLoginSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
     private final JwtTokenProvider jwtTokenProvider;
@@ -28,9 +31,9 @@ public class OAuthLoginSuccessHandler extends SimpleUrlAuthenticationSuccessHand
     private final String frontendUrl;
 
     public OAuthLoginSuccessHandler(JwtTokenProvider jwtTokenProvider,
-                                    DataService dataService,
-                                    AppUserService appUserService,
-                                    @Value("${app.oauth.frontend-url:http://localhost:5173}") String frontendUrl) {
+                                     DataService dataService,
+                                     AppUserService appUserService,
+                                     @Value("${app.oauth.frontend-url:http://localhost:5173}") String frontendUrl) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.dataService = dataService;
         this.appUserService = appUserService;
@@ -42,50 +45,61 @@ public class OAuthLoginSuccessHandler extends SimpleUrlAuthenticationSuccessHand
     @Override
     protected void handle(HttpServletRequest request, HttpServletResponse response,
                           Authentication authentication) throws IOException {
-        
+
         if (!(authentication instanceof OAuth2AuthenticationToken oauth)) {
-            // Fallback to default behavior
-            try {
-                super.handle(request, response, authentication);
-            } catch (jakarta.servlet.ServletException e) {
-                throw new IOException(e);
-            }
+            log.error("OAuth success handler received a non-OAuth2 authentication: {}",
+                    authentication == null ? null : authentication.getClass().getName());
+            redirectWithError(request, response, "login_failed", "unexpected_authentication_type");
             return;
         }
 
-        String email = oauth.getName(); // email is the "name" attribute (see CustomOAuth2UserService)
+        String email = oauth.getName();
+        log.info("Google OAuth login succeeded for principal: {}", email);
+
         AppUser user = appUserService.getUser(email);
         if (user == null) {
-            // Should not happen if CustomOAuth2UserService worked correctly
-            getRedirectStrategy().sendRedirect(request, response, 
-                frontendUrl + "/#error=login_failed");
+            // Google auth worked, but no app_users row was found/created for this email.
+            log.error("No app_users row for principal '{}' (authorities: {}). Check "
+                            + "app.security.*-emails and the app_users table.",
+                    email, oauth.getAuthorities());
+            redirectWithError(request, response, "login_failed", "user_not_found_after_oauth");
             return;
         }
 
-        // Get linked student ID
-        String studentId = null;
-        var student = dataService.getStudentByEmail(email);
-        if (student != null) {
-            studentId = student.getStudentId();
+        try {
+            String studentId = null;
+            var student = dataService.getStudentByEmail(email);
+            if (student != null) {
+                studentId = student.getStudentId();
+            }
+
+            String accessToken = jwtTokenProvider.generateAccessToken(user, studentId);
+            String refreshToken = jwtTokenProvider.generateRefreshToken(
+                    user, request.getHeader("User-Agent"), request.getRemoteAddr());
+
+            String targetUrl = frontendUrl + "/#access_token=" + enc(accessToken)
+                    + "&refresh_token=" + enc(refreshToken)
+                    + "&role=" + enc(user.getRole().name())
+                    + (studentId != null ? "&studentId=" + enc(studentId) : "")
+                    + "&login=success";
+            log.info("Redirecting OAuth user {} to SPA (role={}, studentId={})",
+                    email, user.getRole(), studentId);
+            getRedirectStrategy().sendRedirect(request, response, targetUrl);
+        } catch (Exception ex) {
+            log.error("Failed to issue tokens for {} after OAuth login", email, ex);
+            redirectWithError(request, response, "login_failed",
+                    "token_issue_failed: " + ex.getClass().getSimpleName());
         }
+    }
 
-        // Get client info for refresh token
-        String userAgent = request.getHeader("User-Agent");
-        String ipAddress = request.getRemoteAddr();
+    /** Failures always use a query parameter (?error=...&reason=...) - the SPA reads both forms. */
+    private void redirectWithError(HttpServletRequest request, HttpServletResponse response,
+                                   String code, String reason) throws IOException {
+        String url = frontendUrl + "/?error=" + enc(code) + "&reason=" + enc(reason);
+        getRedirectStrategy().sendRedirect(request, response, url);
+    }
 
-        // Generate access token
-        String accessToken = jwtTokenProvider.generateAccessToken(user, studentId);
-
-        // Generate refresh token (stored in DB, returns plaintext for client)
-        String refreshToken = jwtTokenProvider.generateRefreshToken(user, userAgent, ipAddress);
-
-        // Redirect to frontend with both tokens in fragment
-        String targetUrl = frontendUrl + "/#access_token=" + URLEncoder.encode(accessToken, StandardCharsets.UTF_8)
-                + "&refresh_token=" + URLEncoder.encode(refreshToken, StandardCharsets.UTF_8)
-                + "&role=" + URLEncoder.encode(user.getRole().name(), StandardCharsets.UTF_8)
-                + (studentId != null ? "&studentId=" + URLEncoder.encode(studentId, StandardCharsets.UTF_8) : "")
-                + "&login=success";
-
-        getRedirectStrategy().sendRedirect(request, response, targetUrl);
+    private static String enc(String value) {
+        return URLEncoder.encode(value == null ? "null" : value, StandardCharsets.UTF_8);
     }
 }

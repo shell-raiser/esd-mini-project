@@ -10,6 +10,7 @@ import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
+import lombok.extern.slf4j.Slf4j;
 
 import java.util.Collection;
 import java.util.List;
@@ -21,9 +22,11 @@ import java.util.Map;
  * clean redirect to the SPA (error=not_authorized) instead of a 500.
  */
 @Service
+@Slf4j
 public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
     public static final String EMAIL_NOT_ALLOWED = "email_not_allowed";
+    public static final String MISSING_EMAIL = "missing_email";
 
     private final AppUserService appUserService;
 
@@ -37,8 +40,15 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
         Map<String, Object> attributes = googleUser.getAttributes();
 
         String email = str(attributes.get("email"));
-        if (email == null || !appUserService.isAllowed(email)) {
+        if (email == null) {
+            log.warn("OAuth2 userinfo response had no email attribute: {}", attributes.keySet());
+            throw new OAuth2AuthenticationException(
+                    new OAuth2Error(MISSING_EMAIL, "Google did not return an email address", null),
+                    MISSING_EMAIL);
+        }
+        if (!appUserService.isAllowed(email)) {
             // Non-happy path: the Google account is not one of the two demo accounts.
+            log.warn("OAuth2 login rejected for non-allow-listed email: {}", email);
             throw new OAuth2AuthenticationException(
                     new OAuth2Error(EMAIL_NOT_ALLOWED, "Email is not authorized to use this application", null),
                     EMAIL_NOT_ALLOWED);
@@ -49,6 +59,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
         // Persist/refresh the user and its RBAC role, then expose the role as an authority
         AppUser user = appUserService.upsertUser(email, name, picture);
+        log.info("OAuth2 user upserted: {} (role={}, name={})", user.getEmail(), user.getRole(), name);
         Collection<GrantedAuthority> authorities =
                 List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()));
 
