@@ -8,8 +8,11 @@
 -- Create database and base schema
 SOURCE create_bill_history.sql;
 
--- Add application-specific columns (username, password, etc.)
+-- Add application-specific columns (receipt metadata, indexes)
 SOURCE alter_bill_history.sql;
+
+-- Remove legacy local login columns (auth is Google OAuth only)
+SOURCE alter_remove_legacy_login.sql;
 
 -- Seed static bill/student/payment data
 SOURCE insert_bill_history.sql;
@@ -25,6 +28,9 @@ SOURCE alter_jwt_blacklist.sql;
 
 -- Refresh token table for JWT rotation
 SOURCE alter_refresh_token.sql;
+
+-- Session epoch for admin token revocation
+SOURCE alter_token_epoch.sql;
 
 -- Verification
 SELECT 'Database initialization complete!' AS status;

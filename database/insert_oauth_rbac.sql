@@ -17,8 +17,8 @@ START TRANSACTION;
 
 INSERT INTO app_users (email, full_name, role, picture_url, last_login_at)
 VALUES
-    ('shaileshuniv@gmail.com',   'Shailesh (Admin)', 'ADMIN', NULL, NULL),
-    ('shaileshunivpg@gmail.com', 'Shailesh (User)',  'USER',  NULL, NULL)
+    ('shaileshuniv@gmail.com',   'Shailesh K S', 'ADMIN', NULL, NULL),
+    ('shaileshunivpg@gmail.com', 'Shailesh K S', 'USER',  NULL, NULL)
 ON DUPLICATE KEY UPDATE
     full_name   = VALUES(full_name),
     role        = VALUES(role);

@@ -4,7 +4,8 @@
 --  Purpose   : Forward-only schema evolution ON TOP of create_bill_history.sql.
 --              Contains only additive, application-driven changes that are
 --              NOT part of the UML class diagram but are required by the
---              implemented features (login + PDF receipts).
+--              implemented features (PDF receipts). Login is Google OAuth and
+--              is modeled in app_users, not on students.
 --
 --  Prereq    : create_bill_history.sql must have been executed first.
 --  Run order : 1) create_bill_history.sql
@@ -19,21 +20,7 @@
 USE studentDB;
 
 -- =============================================================================
---  1. Authentication columns on students
---     Rationale : the app has a login flow (/api/auth/login) but the class
---                 diagram does not model credentials. Added here rather than
---                 modifying the class-diagram schema in the create script.
---     TODO      : hash passwords (BCrypt) before going beyond the mini project.
--- =============================================================================
-ALTER TABLE students
-    ADD COLUMN username VARCHAR(50) NOT NULL COMMENT 'App-specific: login id (not in class diagram)' AFTER last_name,
-    ADD COLUMN password VARCHAR(100) NOT NULL COMMENT 'App-specific: login secret, plain text for mini project' AFTER username;
-
-ALTER TABLE students
-    ADD CONSTRAINT uq_students_username UNIQUE (username);
-
--- =============================================================================
---  2. Payment audit columns required by the receipt/PDF feature
+--  1. Payment audit columns required by the receipt/PDF feature
 --     Rationale : the receipt prints mode, transaction reference and receipt
 --                 number; the class diagram's Student_Payment only models
 --                 description/amount/payment_date.
@@ -47,7 +34,7 @@ ALTER TABLE student_payment
     ADD CONSTRAINT uq_student_payment_receipt_number UNIQUE (receipt_number);
 
 -- =============================================================================
---  3. Performance indexes for the app's read paths
+--  2. Performance indexes for the app's read paths
 --     (FK columns already get indexes from InnoDB; these cover the extra
 --      sort/filter paths used by the service layer.)
 -- =============================================================================
@@ -58,7 +45,7 @@ CREATE INDEX idx_student_bills_bill
     ON student_bills (bill_id);
 
 -- =============================================================================
---  4. Planned (commented) - to be enabled when the referenced classes are
+--  3. Planned (commented) - to be enabled when the referenced classes are
 --     implemented in future modules of the Academic-ERP.
 -- =============================================================================
 -- Requires table: domains (domain_id)

@@ -1,11 +1,12 @@
 -- =============================================================================
 --  Project   : Student View Bill History (ESD Mini Project)
 --  Script    : insert_bill_history.sql
---  Purpose   : Seed reference data replicating the original in-memory demo data
---              (STU001 / student1) so the frontend demo behaves identically.
+--  Purpose   : Seed reference data for the Student View Bill History demo.
+--              The student is owned by the Normal User Google account via email;
+--              there are no local credentials (username/password were removed).
 --
 --  Prereq    : create_bill_history.sql + alter_bill_history.sql executed first
---              (this file needs the username/password and receipt columns).
+--              (this file needs the receipt columns).
 --
 --  Seeded outcomes (must match README "Sample Data"):
 --    BILL001  Semester 3 Tuition Fee   50,000  -> DUE             (no payments)
@@ -19,17 +20,14 @@ USE studentDB;
 START TRANSACTION;
 
 -- -----------------------------------------------------------------------------
--- Students (username/password are legacy fixture columns from the original app;
--- login is now Google OAuth via app_users - see insert_oauth_rbac.sql)
+-- Students (name: Shailesh K S; owned by the Normal User Google account)
 -- -----------------------------------------------------------------------------
 INSERT INTO students (
     student_id, roll_number, first_name, last_name, email, photograph_path,
-    cgpa, total_credits, graduation_year, domain, specialisation, placement_id,
-    username, password
+    cgpa, total_credits, graduation_year, domain, specialisation, placement_id
 ) VALUES (
-    'STU001', '22Z201', 'John', 'Doe', 'john.doe@university.edu', NULL,
-    8.75, 42, 2026, 'CSE', NULL, NULL,
-    'student1', 'password123'
+    'STU001', '22Z201', 'Shailesh', 'K S', 'shaileshunivpg@gmail.com', NULL,
+    8.75, 42, 2026, 'CSE', NULL, NULL
 );
 
 -- -----------------------------------------------------------------------------
