@@ -103,7 +103,15 @@ Only the classes required by *Student View Bill History* are implemented:
 | `Students` → `Domains` / `Specialisation` / `Placement` | Columns reserved on `students`; FK constraints deferred until those modules exist |
 | `app_users.email` ↔ `students.email` | Logical link (no FK): the Google account owns the student record whose bill history it may view |
 
-### 2.4 ER diagram
+### 2.4 Conceptual class diagram
+
+The diagram below covers only the UML classes required by *Student View Bill History*
+(`Students`, `Bills`, `Student_Bills`, `Student_Payment`); the application-specific
+`app_users` table is shown dashed. Rendered from `class_diagram.dot`.
+
+![Conceptual class diagram for Student View Bill History](class_diagram.png)
+
+Equivalent ER notation (Mermaid source):
 
 ```mermaid
 erDiagram
@@ -185,17 +193,17 @@ The class diagram has no receipt metadata or OAuth/session data; those additions
 | `email`, `full_name`, `role`, `token_epoch`, … | `app_users` | `alter_oauth_rbac.sql`, `alter_token_epoch.sql` | Google OAuth login, RBAC, token banning |
 | *(removed)* `username`, `password` | `students` | `alter_remove_legacy_login.sql` | Auth is Google OAuth only — no credentials stored locally |
 
-### 3.5 Token banning (admin console)
+### 3.3 Token banning (admin console)
 - Each access JWT carries an `epoch` claim copied from `app_users.token_epoch` at issue time.
 - **Revoke all sessions** for a user increments that epoch; every previously issued JWT now fails validation (stateless revocation) and all refresh tokens are revoked.
 - **Ban a specific token** adds its `jti` to `jwt_blacklist`, so only that token is rejected.
 - Both actions are ADMIN-only (`/api/admin/**` requires `ROLE_ADMIN`) and exposed in the admin dashboard.
 
-### 3.3 Delete semantics
+### 3.4 Delete semantics
 - `student_bills` (pure assignment rows): `ON DELETE CASCADE`.
 - `student_payment` (financial records): `ON DELETE RESTRICT` — payments are never silently deleted.
 
-### 3.4 Keys
+### 3.5 Keys
 Natural keys (`STU001`, `BILL001`, `PAY001`) match the seeded demo data and the API contract. For a multi-node production system, surrogate `BIGINT AUTO_INCREMENT` PKs (as used for the `student_bills` join) would be the preferred evolution.
 
 ---
@@ -260,3 +268,129 @@ After seeding, the demo data matches the README exactly:
 `students.username` / `students.password` columns were dropped by
 `alter_remove_legacy_login.sql`. The seeded student is **Shailesh K S** (`STU001`),
 owned by the USER account via `students.email`.
+
+---
+
+## 6. Appendix: Implementation SQL (representative excerpts)
+
+The complete, versioned scripts are in `database/*.sql`. The core DDL is shown
+here so this PDF is self-contained.
+
+### 6.1 `create_bill_history.sql` — tables from the class diagram
+
+```sql
+CREATE DATABASE IF NOT EXISTS studentDB
+    DEFAULT CHARACTER SET utf8mb4 DEFAULT COLLATE utf8mb4_unicode_ci;
+USE studentDB;
+
+CREATE TABLE students (
+    student_id      VARCHAR(20)   NOT NULL,
+    roll_number     VARCHAR(20)   NOT NULL,
+    first_name      VARCHAR(50)   NOT NULL,
+    last_name       VARCHAR(50)   NOT NULL,
+    email           VARCHAR(100)  NOT NULL,
+    photograph_path VARCHAR(255)  NULL,
+    cgpa            DECIMAL(4,2)  NULL,
+    total_credits   INT           NULL,
+    graduation_year INT           NULL,
+    domain          VARCHAR(20)   NULL,          -- FK to Domains (pending)
+    specialisation  VARCHAR(20)   NULL,          -- FK to Specialisation (pending)
+    placement_id    VARCHAR(20)   NULL,          -- FK to Placement (pending)
+    CONSTRAINT pk_students             PRIMARY KEY (student_id),
+    CONSTRAINT uq_students_roll_number UNIQUE (roll_number),
+    CONSTRAINT uq_students_email       UNIQUE (email),
+    CONSTRAINT chk_students_cgpa       CHECK (cgpa IS NULL OR (cgpa >= 0 AND cgpa <= 10)),
+    CONSTRAINT chk_students_grad_year  CHECK (graduation_year IS NULL OR (graduation_year BETWEEN 1900 AND 2100))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE bills (
+    id          VARCHAR(20)   NOT NULL,
+    description VARCHAR(255)  NOT NULL,
+    amount      DECIMAL(10,2) NOT NULL,
+    bill_date   DATE          NULL,
+    deadline    DATE          NULL,
+    CONSTRAINT pk_bills PRIMARY KEY (id),
+    CONSTRAINT chk_bills_amount CHECK (amount >= 0),
+    INDEX idx_bills_deadline (deadline)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE student_bills (
+    id         BIGINT      NOT NULL AUTO_INCREMENT,
+    student_id VARCHAR(20) NOT NULL,
+    bill_id    VARCHAR(20) NOT NULL,
+    CONSTRAINT pk_student_bills PRIMARY KEY (id),
+    CONSTRAINT uq_student_bills_student_bill UNIQUE (student_id, bill_id),
+    CONSTRAINT fk_student_bills_student FOREIGN KEY (student_id) REFERENCES students(student_id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_student_bills_bill FOREIGN KEY (bill_id) REFERENCES bills(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE student_payment (
+    id           VARCHAR(20)   NOT NULL,
+    student_id   VARCHAR(20)   NOT NULL,
+    bill_id      VARCHAR(20)   NOT NULL,
+    description  VARCHAR(255)  NULL,
+    amount       DECIMAL(10,2) NOT NULL,
+    payment_date DATETIME      NOT NULL,
+    CONSTRAINT pk_student_payment PRIMARY KEY (id),
+    CONSTRAINT fk_student_payment_student FOREIGN KEY (student_id) REFERENCES students(student_id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_student_payment_bill FOREIGN KEY (bill_id) REFERENCES bills(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT chk_payment_amount CHECK (amount > 0),
+    INDEX idx_student_payment_student_bill (student_id, bill_id),
+    INDEX idx_student_payment_date (payment_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+```
+
+### 6.2 `alter_*.sql` — application-driven evolution
+
+```sql
+-- alter_bill_history.sql: receipt metadata (+ UNIQUE receipt_number)
+ALTER TABLE student_payment
+    ADD COLUMN payment_mode   VARCHAR(30) COMMENT 'Online/Card/UPI/Cash' AFTER payment_date,
+    ADD COLUMN transaction_id VARCHAR(64) AFTER payment_mode,
+    ADD COLUMN receipt_number VARCHAR(20) AFTER transaction_id;
+ALTER TABLE student_payment
+    ADD CONSTRAINT uq_student_payment_receipt_number UNIQUE (receipt_number);
+
+-- alter_oauth_rbac.sql: Google OAuth users + RBAC (token_epoch added by alter_token_epoch.sql)
+CREATE TABLE app_users (
+    email         VARCHAR(100) NOT NULL,
+    full_name     VARCHAR(100) NULL,
+    role          VARCHAR(20)  NOT NULL,
+    token_epoch   INT          NOT NULL DEFAULT 0,
+    picture_url   VARCHAR(500) NULL,
+    last_login_at DATETIME     NULL,
+    created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT pk_app_users PRIMARY KEY (email),
+    CONSTRAINT chk_app_users_role CHECK (role IN ('ADMIN','USER'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- alter_token_epoch.sql: idempotent session-revocation column
+-- ALTER TABLE app_users ADD COLUMN token_epoch INT NOT NULL DEFAULT 0 AFTER role;
+
+-- alter_remove_legacy_login.sql: auth is OAuth only
+-- ALTER TABLE students DROP COLUMN username, DROP COLUMN password;
+```
+
+### 6.3 `insert_*.sql` — seed data (excerpt)
+
+```sql
+INSERT INTO students (student_id, roll_number, first_name, last_name, email,
+                      photograph_path, cgpa, total_credits, graduation_year,
+                      domain, specialisation, placement_id)
+VALUES ('STU001', '22Z201', 'Shailesh', 'K S', 'shaileshunivpg@gmail.com',
+        NULL, 8.75, 42, 2026, 'CSE', NULL, NULL);
+
+INSERT INTO bills (id, description, amount, bill_date, deadline) VALUES
+    ('BILL001', 'Semester 3 Tuition Fee', 50000.00, '2024-07-01', '2024-12-15'),
+    ('BILL002', 'Hostel Fee - Academic Year 2024-25', 30000.00, '2024-08-01', '2024-11-30'),
+    ('BILL003', 'Semester 2 Exam Fee', 5000.00, '2024-04-01', '2024-05-15'),
+    ('BILL004', 'Library Fine - Late Return', 500.00, '2024-03-01', '2024-03-10');
+
+INSERT INTO app_users (email, full_name, role, picture_url, last_login_at)
+VALUES ('shaileshuniv@gmail.com', 'Shailesh K S', 'ADMIN', NULL, NULL),
+       ('shaileshunivpg@gmail.com', 'Shailesh K S', 'USER', NULL, NULL);
+```

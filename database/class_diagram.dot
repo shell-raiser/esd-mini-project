@@ -1,0 +1,24 @@
+// Conceptual class diagram - only the UML classes needed for "Student View Bill History".
+// Render: dot -Tpng -o class_diagram.png class_diagram.dot
+digraph AcademicERP {
+    rankdir=LR;
+    graph [fontname="Helvetica", fontsize=10, splines=true, nodesep=0.5, ranksep=0.8];
+    node  [shape=record, fontname="Helvetica", fontsize=9];
+    edge [fontname="Helvetica", fontsize=9, arrowhead=none];
+
+    Students [label="{Students|student_id : PK\nroll_number (unique, not null)\nfirst_name\nlast_name\nemail (unique, not null)\nphotograph_path\ncgpa\ntotal_credits\ngraduation_year\ndomain (FK to Domains, pending)\nspecialisation (FK to Specialisation, pending)\nplacement_id (FK to Placement, pending)}"];
+
+    Bills [label="{Bills|id : PK\ndescription\namount\nbill_date\ndeadline}"];
+
+    StudentBills [label="{Student_Bills|id : PK\nstudent_id : FK1\nbill_id : FK2\n(unique student_id + bill_id)}"];
+
+    StudentPayment [label="{Student_Payment|id : PK\nstudent_id : FK1\nbill_id : FK2\ndescription\namount\npayment_date}"];
+
+    AppUsers [label="{app_users (application-specific)|email : PK\nfull_name\nrole : ADMIN or USER\ntoken_epoch\npicture_url\nlast_login_at\ncreated_at}", style=dashed];
+
+    Students      -> StudentBills   [label="1 : *"];
+    Bills         -> StudentBills   [label="1 : *"];
+    Students      -> StudentPayment [label="1 : *"];
+    Bills         -> StudentPayment [label="1 : *"];
+    AppUsers      -> Students       [label="email match (logical link, no FK)", style=dashed];
+}
