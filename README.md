@@ -150,9 +150,14 @@ The system includes 4 sample bills:
 
 ```bash
 cd backend
-# Using Maven wrapper (if available) or installed Maven
-mvn spring-boot:run
+./run.sh                 # recommended: picks a Java 21 JDK automatically
+# or: JAVA_HOME=/usr/lib/jvm/java-21-openjdk mvn spring-boot:run
 ```
+
+> **Important:** the project uses Lombok 1.18.x, which does not work with the
+> Java 27 JDK installed on this machine. A plain `mvn spring-boot:run` can
+> appear to work using stale compiled classes but will fail after any clean
+> rebuild. Always use `./run.sh` (or set `JAVA_HOME` to Java 21).
 
 Backend runs on: `http://localhost:8080`
 
